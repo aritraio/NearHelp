@@ -27,8 +27,9 @@ from app.schemas.auth import (
     TokenRefreshRequest,
     TokenResponse,
 )
-from app.schemas.user import DeviceRegisterRequest, UserResponse
+from app.schemas.user import DeviceRegisterRequest
 from app.services.firebase_service import verify_firebase_id_token
+from app.services.user_service import UserService
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +77,7 @@ class AuthService:
             refresh_token=refresh_token,
             token_type="bearer",
             expires_in=expires_in,
-            user=UserResponse.model_validate(user),
+            user=UserService.format_user_response(user),
         )
 
     @classmethod

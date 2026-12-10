@@ -370,6 +370,57 @@ async def test_idempotency_key_middleware_replay(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_login_and_auth_me_decrypt_encrypted_medical_fields(client: AsyncClient):
+    """Ensure login, token refresh, and /auth/me decrypt encrypted medical fields instead of failing UserResponse validation."""
+    unique_email = f"med_login_{uuid.uuid4().hex[:6]}@nearhelp.ai"
+    password = "SecurePassword123!"
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={"email": unique_email, "password": password, "name": "Medical User"},
+    )
+    assert reg.status_code == 201
+    token = reg.json()["access_token"]
+
+    update_res = await client.put(
+        "/api/v1/users/me",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "medical_conditions": ["Asthma", "Hypertension"],
+            "known_allergies": ["Penicillin"],
+            "medical_notes": "Carries inhaler",
+        },
+    )
+    assert update_res.status_code == 200
+
+    login_res = await client.post(
+        "/api/v1/auth/login",
+        json={"email": unique_email, "password": password},
+    )
+    assert login_res.status_code == 200
+    login_data = login_res.json()
+    assert login_data["user"]["medical_conditions"] == ["Asthma", "Hypertension"]
+    assert login_data["user"]["known_allergies"] == ["Penicillin"]
+    assert login_data["user"]["medical_notes"] == "Carries inhaler"
+
+    me_res = await client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {login_data['access_token']}"},
+    )
+    assert me_res.status_code == 200
+    me_data = me_res.json()
+    assert me_data["medical_conditions"] == ["Asthma", "Hypertension"]
+    assert me_data["known_allergies"] == ["Penicillin"]
+    assert me_data["medical_notes"] == "Carries inhaler"
+
+    refresh_res = await client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": login_data["refresh_token"]},
+    )
+    assert refresh_res.status_code == 200
+    assert refresh_res.json()["user"]["medical_conditions"] == ["Asthma", "Hypertension"]
+
+
+@pytest.mark.asyncio
 async def test_compatibility_routes(client: AsyncClient):
     """Test backward compatibility aliases /api/auth/* matching /api/v1/auth/*."""
     unique_email = f"compat_{uuid.uuid4().hex[:6]}@nearhelp.ai"

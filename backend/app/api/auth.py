@@ -19,6 +19,7 @@ from app.schemas.auth import (
 )
 from app.schemas.user import DeviceRegisterRequest, UserResponse
 from app.services.auth_service import AuthService
+from app.services.user_service import UserService
 
 router = APIRouter(prefix="", tags=["Authentication & Identity"])
 
@@ -154,4 +155,4 @@ async def get_me(
     current_user: User = Depends(get_current_active_user),
 ):
     """Retrieve identity profile of currently authenticated user from Bearer token."""
-    return UserResponse.model_validate(current_user)
+    return UserService.format_user_response(current_user)
