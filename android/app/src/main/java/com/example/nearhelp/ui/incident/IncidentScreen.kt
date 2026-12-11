@@ -60,7 +60,7 @@ fun IncidentScreen(initialId: String = "", createMode: Boolean = false, onBack: 
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     var draft by rememberSaveable { mutableStateOf("") }
     var panel by rememberSaveable { mutableStateOf("tracking") }
-    var available by rememberSaveable { mutableStateOf(false) }
+    var available by rememberSaveable { mutableStateOf(viewModel.isResponderAvailable()) }
     var dismissedAlertId by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmFinish by rememberSaveable { mutableStateOf<String?>(null) }
     var requestedLocation by rememberSaveable { mutableStateOf(false) }
@@ -72,7 +72,9 @@ fun IncidentScreen(initialId: String = "", createMode: Boolean = false, onBack: 
     val incident = state.incident
     val currentElapsed = maxOf(tick, SystemClock.elapsedRealtime())
     val presentation = presentIncident(state, currentElapsed, System.currentTimeMillis())
-    val ended = presentation.phase in listOf(RescuePhase.RESOLVED, RescuePhase.CANCELLED)
+    val ended = presentation.phase in listOf(RescuePhase.RESOLVED, RescuePhase.CANCELLED, RescuePhase.EXPIRED)
+    val responseRemainingMillis = sosResponseRemainingMillis(incident?.createdAt, System.currentTimeMillis())
+    val windowExpired = presentation.phase == RescuePhase.SEARCHING && responseRemainingMillis != null && responseRemainingMillis <= 0L
     val owner = incident != null && incident.broadcasterId == viewModel.userId
     val myResponse = presentation.responders.firstOrNull { it.id == viewModel.userId }
     val pending = incident == null && state.submission != SosSubmission.NONE
@@ -117,7 +119,10 @@ fun IncidentScreen(initialId: String = "", createMode: Boolean = false, onBack: 
             PushRegistration.sync()
         }
     }
-    LaunchedEffect(location, available, state.role, state.incident?.responses, state.connection) { viewModel.updateLocation(location, available) }
+    LaunchedEffect(location, available, state.role, state.incident?.responses, state.connection) {
+        if (locationFresh) viewModel.updateBrowseCoordinates(location.latitude, location.longitude)
+        viewModel.updateLocation(location, available)
+    }
     // One conversation survives the transition from sending to confirmed tracking.
     LaunchedEffect(aiSession) { ai.initialize(conditionId = "general_emergency", sessionId = aiSession) }
     LaunchedEffect(Unit) { while (true) { delay(1_000); tick = SystemClock.elapsedRealtime() } }
@@ -138,8 +143,18 @@ fun IncidentScreen(initialId: String = "", createMode: Boolean = false, onBack: 
                 }, enabled = !state.busy)
             }
             if (ended) {
-                CareHeading(if (presentation.phase == RescuePhase.RESOLVED) "Medical request resolved" else "Medical SOS cancelled")
-                CareMuted(incident?.address.orEmpty())
+                CareHeading(
+                    when (presentation.phase) {
+                        RescuePhase.RESOLVED -> "Medical request resolved"
+                        RescuePhase.EXPIRED -> "No responder responded within 5 minutes"
+                        else -> "Medical SOS cancelled"
+                    }
+                )
+                CareMuted(
+                    if (presentation.phase == RescuePhase.EXPIRED)
+                        "This SOS request expired after 5 minutes without a responder. Call 112 for urgent help or start a new request."
+                    else incident?.address.orEmpty()
+                )
                 CareButton("Back to Home", onBack, style = CareButtonStyle.PRIMARY)
             } else if (state.incidentId != null && incident == null) {
                 CareNote("Loading your medical SOS…", "Your request is saved. Waiting for its latest status.")
@@ -163,9 +178,12 @@ fun IncidentScreen(initialId: String = "", createMode: Boolean = false, onBack: 
                 CareHeading("AI help while waiting", compact = true)
                 CareAiConversation(ai, state.pendingDescription)
             } else if (incident == null) {
-                val feed = state.feed.filter { it.crisisType.equals("medical", true) }
+                val nowWall = System.currentTimeMillis()
+                val feed = state.feed.filter {
+                    it.crisisType.equals("medical", true) && isFreshOpenAlert(it, nowWall)
+                }
                 val incomingAlert = feed.firstOrNull {
-                    it.id != dismissedAlertId && it.broadcasterId != viewModel.userId && it.status !in listOf("RESOLVED", "CANCELLED")
+                    it.id != dismissedAlertId && it.broadcasterId != viewModel.userId
                 }
                 if (incomingAlert != null) {
                     EmergencyAlertOverlay(
@@ -179,17 +197,27 @@ fun IncidentScreen(initialId: String = "", createMode: Boolean = false, onBack: 
                         }
                     )
                 }
-                CareCheck("Available to help nearby", available, { available = it })
+                CareCheck("Available to help nearby", available, {
+                    available = it
+                    viewModel.setResponderAvailable(it)
+                })
                 CareMuted("Share your location to receive nearby medical alerts.")
                 if (!location.hasPermission) CareButton("Allow location access", requestLocation, icon = Icons.Outlined.MyLocation)
                 state.syncError?.let { CareNote("Live updates unavailable", it, Icons.Outlined.WifiOff) }
                 if (feed.isEmpty()) CareNote("No active medical requests", "The feed updates automatically.", Icons.Outlined.CheckCircle)
                 feed.forEach { event ->
                     val requester = event.broadcasterName?.takeIf { it.isNotBlank() } ?: "Someone nearby"
-                    CareRow("$requester needs help", listOfNotNull(event.address, event.status.replace('_', ' ')).joinToString(" · "), Icons.Outlined.MonitorHeart) { viewModel.open(event.id) }
+                    val distLabel = event.distanceMeters?.let { "${it.toInt()}m away" }
+                    val remSec = sosResponseRemainingMillis(event.createdAt, nowWall)?.let { (it / 1000L).toInt() }
+                    val timeLeftLabel = remSec?.let { s -> "${s / 60}m ${(s % 60).toString().padStart(2, '0')}s left" }
+                    CareRow(
+                        "$requester needs help",
+                        listOfNotNull(event.address, distLabel, timeLeftLabel).joinToString(" · "),
+                        Icons.Outlined.MonitorHeart
+                    ) { viewModel.open(event.id) }
                 }
             } else {
-                RescueStatus(presentation)
+                RescueStatus(presentation, responseRemainingMillis)
                 incident.description?.takeIf(String::isNotBlank)?.let { CareMuted("Your request: $it") }
                 state.syncError?.let { CareNote("Live updates unavailable", it, Icons.Outlined.WifiOff); CareButton("Retry connection", viewModel::reconnect) }
                 if (state.cancellationPending) CareNote("Cancelling your SOS…", "Waiting for the server to confirm cancellation.")
@@ -205,19 +233,50 @@ fun IncidentScreen(initialId: String = "", createMode: Boolean = false, onBack: 
                     CareButton("View my medical SOS", { panel = "tracking" }, style = CareButtonStyle.QUIET)
                 } else {
                     if (owner && presentation.phase == RescuePhase.ARRIVED) CareButton("Mark incident resolved", { confirmFinish = "resolve" }, style = CareButtonStyle.PRIMARY, enabled = !state.busy && !state.cancellationPending)
-                    presentation.responders.forEach { responder ->
-                        CareRow(responder.name, when {
-                            responder.status in listOf("ARRIVED", "ON_SCENE", "HANDOVER_108") -> "Arrived"
-                            responder.eta != null -> "Estimated arrival: ${responder.eta}"
-                            responder.position != null && !responder.fresh -> "Location updates are delayed"
-                            else -> "Arrival estimate pending"
-                        }, Icons.Outlined.PersonOutline)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            responder.position?.phone?.takeIf(String::isNotBlank)?.let { phone -> CareButton("Call", { dial(context, phone) }, Modifier.weight(1f), icon = Icons.Outlined.Phone) }
-                            if (owner || myResponse != null) CareButton("Message", { panel = "messages" }, Modifier.weight(1f), icon = Icons.Outlined.ChatBubbleOutline)
+                    if (!owner) {
+                        val requesterName = incident.broadcasterName?.takeIf(String::isNotBlank) ?: "Emergency requester"
+                        val requesterSubtitle = listOfNotNull(
+                            incident.address?.takeIf(String::isNotBlank),
+                            incident.broadcasterPhone?.takeIf(String::isNotBlank)
+                        ).joinToString(" · ").ifBlank { "Needs medical help" }
+                        CareRow(requesterName, requesterSubtitle, Icons.Outlined.PersonOutline)
+                        if (myResponse != null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                incident.broadcasterPhone?.takeIf(String::isNotBlank)?.let { phone ->
+                                    CareButton("Call requester", { dial(context, phone) }, Modifier.weight(1f), icon = Icons.Outlined.Phone)
+                                }
+                                CareButton("Message", { panel = "messages" }, Modifier.weight(1f), icon = Icons.Outlined.ChatBubbleOutline)
+                            }
                         }
                     }
-                    if (!owner && myResponse == null) CareButton("I’m responding", { viewModel.respond(location) }, style = CareButtonStyle.PRIMARY, enabled = !state.busy, icon = Icons.Outlined.VolunteerActivism)
+                    presentation.responders.forEach { responder ->
+                        val isSelfResponder = !owner && responder.id == viewModel.userId
+                        CareRow(
+                            if (isSelfResponder) "You (${responder.name})" else responder.name,
+                            when {
+                                responder.status in listOf("ARRIVED", "ON_SCENE", "HANDOVER_108") -> "Arrived"
+                                responder.eta != null -> "Estimated arrival: ${responder.eta}"
+                                responder.position != null && !responder.fresh -> "Location updates are delayed"
+                                else -> "Arrival estimate pending"
+                            },
+                            Icons.Outlined.PersonOutline
+                        )
+                        if (!isSelfResponder) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                (responder.phone ?: responder.position?.phone)?.takeIf(String::isNotBlank)?.let { phone ->
+                                    CareButton("Call", { dial(context, phone) }, Modifier.weight(1f), icon = Icons.Outlined.Phone)
+                                }
+                                if (owner) CareButton("Message", { panel = "messages" }, Modifier.weight(1f), icon = Icons.Outlined.ChatBubbleOutline)
+                            }
+                        }
+                    }
+                    if (!owner && myResponse == null) {
+                        if (windowExpired) {
+                            CareNote("Response window closed", "No responder accepted this SOS within 5 minutes, so it can no longer be accepted.", Icons.Outlined.TimerOff)
+                        } else {
+                            CareButton("I’m responding", { viewModel.respond(location) }, style = CareButtonStyle.PRIMARY, enabled = !state.busy, icon = Icons.Outlined.VolunteerActivism)
+                        }
+                    }
                     if (myResponse != null) {
                         CareNote("Sharing your location", "The requester can follow your arrival while this screen is open.", Icons.Outlined.MyLocation)
                         CareButton("Open directions", { center?.let { directions(context, it, incident.address.orEmpty()) } }, icon = Icons.Outlined.Navigation)
@@ -278,7 +337,7 @@ internal fun MedicalEmergencyDialog(state: MedicalPromptState, draft: String, on
 }
 
 @Composable
-private fun RescueStatus(presentation: IncidentPresentation) {
+private fun RescueStatus(presentation: IncidentPresentation, responseRemainingMillis: Long? = null) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("SOS sent", "Accepted", "On the way", "Arrived").forEachIndexed { index, label ->
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -287,11 +346,17 @@ private fun RescueStatus(presentation: IncidentPresentation) {
             }
         }
     }
+    val searchingSubtitle = if (responseRemainingMillis != null && responseRemainingMillis > 0L) {
+        val totalSec = (responseRemainingMillis / 1000L).toInt()
+        "Response window: ${totalSec / 60}:${(totalSec % 60).toString().padStart(2, '0')} remaining. Ask the AI assistant for help while waiting."
+    } else {
+        "Your medical SOS is active. You can ask the AI assistant for help while we wait for someone to accept."
+    }
     CareHeading(when (presentation.phase) {
         RescuePhase.SEARCHING -> "Searching for nearby responders"
         RescuePhase.ACCEPTED -> "Responder accepted"
         RescuePhase.EN_ROUTE -> presentation.primary?.eta?.let { "Arriving in $it" } ?: "Your responder is on the way"
         RescuePhase.ARRIVED -> "Your responder has arrived"
         else -> "Your medical SOS"
-    }, if (presentation.phase == RescuePhase.SEARCHING) "Your medical SOS is active. You can ask the AI assistant for help while we wait for someone to accept." else presentation.primary?.name)
+    }, if (presentation.phase == RescuePhase.SEARCHING) searchingSubtitle else presentation.primary?.name)
 }

@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.models.response import SOSResponse
 from app.models.sos_event import SOSEvent
 from app.models.timeline_event import TimelineEvent
@@ -243,9 +244,15 @@ class TrackingService:
         except Exception as e:
             logger.debug(f"Facility lookup notice (Hospital): {e}")
 
+        effective_status = event.status
+        if event.status in ("SOS_TRIGGERED", "AI_TRIAGING") and event.created_at is not None:
+            created_utc = _telemetry_time(event.created_at)
+            if created_utc is not None and (datetime.now(UTC) - created_utc).total_seconds() > settings.SOS_RESPONSE_WINDOW_SECONDS:
+                effective_status = "EXPIRED"
+
         return TrackingSnapshot(
             incident_id=event.id,
-            status=event.status,
+            status=effective_status,
             crisis_type=event.crisis_type,
             sub_type=event.sub_type,
             severity_score=event.severity_score,

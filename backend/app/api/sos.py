@@ -62,13 +62,19 @@ async def create_sos_emergency(
 async def get_active_emergencies(
     lat: float | None = Query(None, ge=-90.0, le=90.0, description="Observer GPS Latitude"),
     lon: float | None = Query(None, ge=-180.0, le=180.0, description="Observer GPS Longitude"),
+    radius_meters: float | None = Query(None, gt=0.0, le=100_000.0, description="Optional radial filter in meters"),
     limit: int = Query(50, ge=1, le=100),
     current_user: User | None = Depends(get_optional_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Retrieve active emergency incidents within the community."""
     return await sos_service.get_active_events(
-        db=db, user=current_user, latitude=lat, longitude=lon, limit=limit
+        db=db,
+        user=current_user,
+        latitude=lat,
+        longitude=lon,
+        radius_meters=radius_meters,
+        limit=limit,
     )
 
 
@@ -81,10 +87,11 @@ async def get_active_emergencies(
 )
 async def get_sos_detail(
     id: uuid.UUID,
+    current_user: User | None = Depends(get_optional_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Retrieve detailed state of an emergency incident."""
-    return await sos_service.get_sos_details(db=db, sos_id=id)
+    return await sos_service.get_sos_details(db=db, sos_id=id, requester=current_user)
 
 
 @router.post(

@@ -157,6 +157,9 @@ fun MainNavigation(
             onNavigateToTracking = {
               backStack.add(LiveTrackingNavKey())
             },
+            onOpenIncident = { incidentId ->
+              backStack.add(LiveTrackingNavKey(incidentId = incidentId))
+            },
             onNavigateToNavigation = {
               backStack.add(RescueNavigationNavKey())
             },
@@ -176,6 +179,9 @@ fun MainNavigation(
             onNavigateToTracking = {
               backStack.add(LiveTrackingNavKey())
             },
+            onOpenIncident = { incidentId ->
+              backStack.add(LiveTrackingNavKey(incidentId = incidentId))
+            },
             onNavigateToNavigation = {
               backStack.add(RescueNavigationNavKey())
             },
@@ -194,6 +200,9 @@ fun MainNavigation(
             },
             onNavigateToTracking = {
               backStack.add(LiveTrackingNavKey())
+            },
+            onOpenIncident = { incidentId ->
+              backStack.add(LiveTrackingNavKey(incidentId = incidentId))
             },
             onNavigateToNavigation = {
               backStack.add(RescueNavigationNavKey())
@@ -221,6 +230,9 @@ fun MainNavigation(
             },
             onNavigateToTracking = {
               backStack.add(LiveTrackingNavKey())
+            },
+            onOpenIncident = { incidentId ->
+              backStack.add(LiveTrackingNavKey(incidentId = incidentId))
             },
             onNavigateToNavigation = {
               backStack.add(RescueNavigationNavKey())

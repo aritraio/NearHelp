@@ -15,6 +15,7 @@ data class Incident(
     val id: String = "",
     @SerializedName("broadcaster_id") val broadcasterId: String? = null,
     @SerializedName("broadcaster_name") val broadcasterName: String? = null,
+    @SerializedName("broadcaster_phone") val broadcasterPhone: String? = null,
     @SerializedName("crisis_type") val crisisType: String = "medical",
     val status: String = "",
     val latitude: Double = 0.0,
@@ -23,6 +24,7 @@ data class Incident(
     val description: String? = null,
     @SerializedName("severity_level") val severityLevel: Int = 0,
     @SerializedName("distance_meters") val distanceMeters: Double? = null,
+    @SerializedName("created_at") val createdAt: String? = null,
     val responses: List<IncidentResponse> = emptyList(),
     val timeline: List<IncidentEvent> = emptyList(),
 )
@@ -31,6 +33,7 @@ data class IncidentResponse(
     @SerializedName("responder_name") val responderName: String,
     val status: String,
     @SerializedName("initial_eta_seconds") val initialEtaSeconds: Int? = null,
+    @SerializedName("responder_phone") val responderPhone: String? = null,
 )
 data class IncidentEvent(
     val id: String,
@@ -51,9 +54,14 @@ interface SosApiService {
     @POST("api/v1/sos/create")
     suspend fun create(@Header("Authorization") token: String, @Header("Idempotency-Key") key: String, @Body body: SosCreateRequest): Response<Incident>
     @GET("api/v1/sos/active")
-    suspend fun active(@Header("Authorization") token: String, @Query("lat") lat: Double?, @Query("lon") lon: Double?): Response<IncidentFeed>
+    suspend fun active(
+        @Header("Authorization") token: String,
+        @Query("lat") lat: Double?,
+        @Query("lon") lon: Double?,
+        @Query("radius_meters") radiusMeters: Double? = null,
+    ): Response<IncidentFeed>
     @GET("api/v1/sos/{id}")
-    suspend fun detail(@Path("id") id: String): Response<Incident>
+    suspend fun detail(@Path("id") id: String, @Header("Authorization") token: String? = null): Response<Incident>
     @GET("api/v1/sos/{id}/tracking")
     suspend fun tracking(@Path("id") id: String): Response<com.example.nearhelp.data.api.models.TrackingSnapshotDto>
     @POST("api/v1/sos/{id}/respond")

@@ -20,11 +20,14 @@ interface IncidentRepository {
     fun cancellationPending(): Boolean
     fun saveCancellationPending(value: Boolean)
     fun record(incident: Incident)
+    fun isResponderAvailable(): Boolean = false
+    fun setResponderAvailable(value: Boolean) {}
     suspend fun socketToken(): String
     suspend fun create(pending: PendingMedicalSos): Incident
     suspend fun detail(id: String): Incident
     suspend fun tracking(id: String): TrackingSnapshotDto
     suspend fun active(): List<Incident>
+    suspend fun active(latitude: Double?, longitude: Double?, radiusMeters: Double? = null): List<Incident> = active()
     suspend fun respond(id: String, request: SosRespondRequest): IncidentResponse
     suspend fun finish(id: String, cancel: Boolean): String
     suspend fun location(value: DeviceLocation)
@@ -47,11 +50,18 @@ class AndroidIncidentRepository : IncidentRepository {
     override fun cancellationPending() = storage.getPendingSosCancellation()
     override fun saveCancellationPending(value: Boolean) = storage.savePendingSosCancellation(value)
     override fun record(incident: Incident) = storage.recordIncident(incident)
+    override fun isResponderAvailable(): Boolean = storage.isResponderAvailable()
+    override fun setResponderAvailable(value: Boolean) = storage.setResponderAvailable(value)
     override suspend fun socketToken() = SessionTokens.bearer().removePrefix("Bearer ")
     override suspend fun create(pending: PendingMedicalSos) = checked(api.create(SessionTokens.bearer(), pending.key, pending.request))
-    override suspend fun detail(id: String) = checked(api.detail(id))
+    override suspend fun detail(id: String): Incident {
+        val token = if (storage.isLoggedIn()) runCatching { SessionTokens.bearer() }.getOrNull() else null
+        return checked(api.detail(id, token))
+    }
     override suspend fun tracking(id: String) = checked(api.tracking(id))
-    override suspend fun active() = checked(api.active(SessionTokens.bearer(), null, null)).events
+    override suspend fun active() = active(null, null, null)
+    override suspend fun active(latitude: Double?, longitude: Double?, radiusMeters: Double?) =
+        checked(api.active(SessionTokens.bearer(), latitude, longitude, radiusMeters)).events
     override suspend fun respond(id: String, request: SosRespondRequest) = checked(api.respond(id, SessionTokens.bearer(), request))
     override suspend fun finish(id: String, cancel: Boolean): String {
         val response = if (cancel) checked(api.cancel(id, SessionTokens.bearer()))

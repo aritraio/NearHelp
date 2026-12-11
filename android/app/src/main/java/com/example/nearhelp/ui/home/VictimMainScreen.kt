@@ -44,6 +44,7 @@ fun VictimMainScreen(
     sessionId: String = "KOL-SOS-8821",
     onNavigateToLogin: () -> Unit,
     onNavigateToTracking: () -> Unit = {},
+    onOpenIncident: (String) -> Unit = { onNavigateToTracking() },
     onCreateSos: () -> Unit = onNavigateToTracking,
     onNavigateToNavigation: () -> Unit = {},
     authViewModel: AuthViewModel,
@@ -125,6 +126,7 @@ fun VictimMainScreen(
                                     currentTab = VictimNavTab.MAP
                                 },
                                 onNavigateToTracking = onNavigateToTracking,
+                                onOpenIncident = onOpenIncident,
                                 onCreateSos = onCreateSos,
                                 onNavigateToAssistant = {
                                     currentTab = VictimNavTab.CHAT

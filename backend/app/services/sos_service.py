@@ -5,13 +5,14 @@ import hmac
 import logging
 import secrets
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
 from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.models.response import SOSResponse
 from app.models.sos_event import SOSEvent
 from app.models.timeline_event import TimelineEvent
@@ -41,6 +42,47 @@ logger = logging.getLogger(__name__)
 
 class SOSService:
     """Core coordinator for Smart SOS emergency creation, PostGIS routing, and 3-layer escalation."""
+
+    UNACCEPTED_STATUSES = ("SOS_TRIGGERED", "AI_TRIAGING")
+    TERMINAL_STATUSES = ("RESOLVED", "CANCELLED", "EXPIRED")
+    ENGAGED_RESPONSE_STATUSES = ("ACCEPTED", "EN_ROUTE", "ARRIVED", "ON_SCENE", "HANDOVER_108")
+
+    @staticmethod
+    def _normalize_utc(dt: datetime) -> datetime:
+        """Ensure timestamps from SQLite or PostgreSQL compare cleanly in UTC."""
+        return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+
+    @classmethod
+    def _is_response_window_expired(cls, event: SOSEvent, now_utc: datetime | None = None) -> bool:
+        """Return True when an unaccepted SOS has exceeded the 5-minute response window."""
+        if event.status not in cls.UNACCEPTED_STATUSES or event.created_at is None:
+            return False
+        now = now_utc or datetime.now(UTC)
+        elapsed_sec = (now - cls._normalize_utc(event.created_at)).total_seconds()
+        return elapsed_sec > settings.SOS_RESPONSE_WINDOW_SECONDS
+
+    @classmethod
+    def _expire_event_in_session(cls, db: AsyncSession, event: SOSEvent, now_utc: datetime | None = None) -> bool:
+        """Transition an unaccepted SOS past the 5-minute window to EXPIRED in the current session."""
+        now = now_utc or datetime.now(UTC)
+        if not cls._is_response_window_expired(event, now):
+            return False
+        elapsed_sec = int(max(0, (now - cls._normalize_utc(event.created_at)).total_seconds()))
+        event.status = "EXPIRED"
+        event.resolved_at = now
+        db.add(
+            TimelineEvent(
+                id=uuid.uuid4(),
+                sos_event_id=event.id,
+                actor_id=None,
+                event_type="sos_expired",
+                details={
+                    "reason": "No responder responded within 5 minutes",
+                    "elapsed_seconds": elapsed_sec,
+                },
+            )
+        )
+        return True
 
     @staticmethod
     def _extract_skill_names(raw_skills: list | None) -> list[str]:
@@ -272,7 +314,50 @@ class SOSService:
         )
 
     @classmethod
-    async def get_sos_details(cls, db: AsyncSession, sos_id: uuid.UUID) -> SOSDetailResponse:
+    async def _broadcast_incident_update(
+        cls,
+        db: AsyncSession,
+        sos_id: uuid.UUID,
+        timeline_entry: TimelineEvent | None = None,
+        actor_name: str | None = None,
+    ) -> None:
+        """Push timeline event and tracking snapshot to connected WebSocket clients immediately."""
+        try:
+            from app.core.websocket_manager import ws_manager
+            from app.schemas.tracking import TimelineTrackingEvent
+            from app.services.tracking_service import tracking_service
+
+            if timeline_entry is not None:
+                await ws_manager.broadcast_to_incident(
+                    sos_id,
+                    TimelineTrackingEvent(
+                        id=timeline_entry.id,
+                        sos_event_id=sos_id,
+                        actor_id=timeline_entry.actor_id,
+                        actor_name=actor_name,
+                        event_type=timeline_entry.event_type,
+                        details=timeline_entry.details or {},
+                        timestamp=timeline_entry.timestamp or datetime.now(UTC),
+                    ),
+                )
+
+            snapshot = await tracking_service.build_tracking_snapshot(
+                db=db,
+                incident_id=sos_id,
+                connected_clients_count=ws_manager.get_connected_count(sos_id),
+            )
+            if snapshot is not None:
+                await ws_manager.broadcast_to_incident(sos_id, snapshot)
+        except Exception as e:
+            logger.debug(f"WebSocket broadcast notice for SOS {sos_id}: {e}")
+
+    @classmethod
+    async def get_sos_details(
+        cls,
+        db: AsyncSession,
+        sos_id: uuid.UUID,
+        requester: User | None = None,
+    ) -> SOSDetailResponse:
         """Fetch complete details, response tracking, and timeline for an emergency."""
         stmt = select(SOSEvent).where(SOSEvent.id == sos_id)
         res = await db.execute(stmt)
@@ -284,14 +369,21 @@ class SOSService:
                 detail=f"SOS emergency with ID '{sos_id}' was not found.",
             )
 
-        # Fetch broadcaster name if present
+        if cls._expire_event_in_session(db, event):
+            await db.commit()
+            await db.refresh(event)
+
+        # Fetch broadcaster name & phone if present
         broadcaster_name = None
+        broadcaster_phone = None
         if event.broadcaster_id:
             u_stmt = select(User).where(User.id == event.broadcaster_id)
             u_res = await db.execute(u_stmt)
             broadcaster = u_res.scalars().first()
             if broadcaster:
                 broadcaster_name = broadcaster.name
+                if requester is not None and not event.is_anonymous:
+                    broadcaster_phone = broadcaster.phone
 
         # Fetch responses
         resp_stmt = select(SOSResponse).where(SOSResponse.sos_event_id == sos_id).order_by(SOSResponse.joined_at.asc())
@@ -305,6 +397,7 @@ class SOSService:
             resp_user_res = await db.execute(resp_user_stmt)
             r_user = resp_user_res.scalars().first()
             r_name = r_user.name if r_user else f"Responder #{str(r.responder_id)[:6]}"
+            r_phone = r_user.phone if (r_user and requester is not None) else None
             r_trust = float(r_user.trust_score) if r_user else 50.0
 
             response_items.append(
@@ -313,6 +406,7 @@ class SOSService:
                     sos_event_id=r.sos_event_id,
                     responder_id=r.responder_id,
                     responder_name=r_name,
+                    responder_phone=r_phone,
                     responder_trust_score=r_trust,
                     responder_skills=cls._extract_skill_names(r_user.skills) if r_user else [],
                     status=r.status,
@@ -364,6 +458,7 @@ class SOSService:
             id=event.id,
             broadcaster_id=event.broadcaster_id,
             broadcaster_name=broadcaster_name,
+            broadcaster_phone=broadcaster_phone,
             status=event.status,
             crisis_type=event.crisis_type,
             sub_type=event.sub_type,
@@ -408,14 +503,43 @@ class SOSService:
                 detail="SOS emergency event not found.",
             )
 
-        if event.status in ("RESOLVED", "CANCELLED"):
+        now_utc = datetime.now(UTC)
+        if cls._expire_event_in_session(db, event, now_utc):
+            await db.commit()
+            await db.refresh(event)
+
+        if event.status in cls.TERMINAL_STATUSES:
+            detail_msg = (
+                "This SOS request expired after 5 minutes without a responder response."
+                if event.status == "EXPIRED"
+                else f"Cannot respond to an emergency with status '{event.status}'."
+            )
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Cannot respond to an emergency with status '{event.status}'.",
+                detail=detail_msg,
             )
 
         if responder.id == event.broadcaster_id:
             raise HTTPException(status_code=400, detail="You cannot respond to your own SOS.")
+
+        # Check existing response record before evaluating new-responder 5-minute cutoff
+        existing_resp_stmt = select(SOSResponse).where(
+            SOSResponse.sos_event_id == sos_id,
+            SOSResponse.responder_id == responder.id,
+        )
+        existing_res = await db.execute(existing_resp_stmt)
+        response_record = existing_res.scalars().first()
+        already_engaged = bool(
+            response_record and response_record.status in cls.ENGAGED_RESPONSE_STATUSES
+        )
+
+        if not already_engaged and event.created_at is not None:
+            elapsed_sec = (now_utc - cls._normalize_utc(event.created_at)).total_seconds()
+            if elapsed_sec > settings.SOS_RESPONSE_WINDOW_SECONDS:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="This SOS request is past the 5-minute response window and is no longer accepting new responders.",
+                )
 
         # 2. Update responder coordinate if provided
         if req.current_latitude is not None and req.current_longitude is not None:
@@ -429,14 +553,6 @@ class SOSService:
 
         # Calculate initial ETA seconds
         eta_seconds = int((req.eta_minutes * 60) if req.eta_minutes else (dist_meters / 5.55))
-
-        # Check existing response record
-        existing_resp_stmt = select(SOSResponse).where(
-            SOSResponse.sos_event_id == sos_id,
-            SOSResponse.responder_id == responder.id,
-        )
-        existing_res = await db.execute(existing_resp_stmt)
-        response_record = existing_res.scalars().first()
 
         if response_record:
             response_record.status = req.status
@@ -486,6 +602,13 @@ class SOSService:
         await db.commit()
         await db.refresh(response_record)
 
+        await cls._broadcast_incident_update(
+            db=db,
+            sos_id=sos_id,
+            timeline_entry=timeline_entry,
+            actor_name=responder.name or "Volunteer",
+        )
+
         # 5. Notify broadcaster if not anonymous
         if event.broadcaster_id and req.status in ("ACCEPTED", "EN_ROUTE", "ARRIVED"):
             try:
@@ -505,6 +628,7 @@ class SOSService:
             sos_event_id=response_record.sos_event_id,
             responder_id=response_record.responder_id,
             responder_name=responder.name or f"Volunteer #{str(responder.id)[:6]}",
+            responder_phone=responder.phone,
             responder_trust_score=float(responder.trust_score),
             responder_skills=cls._extract_skill_names(responder.skills),
             status=response_record.status,
@@ -533,7 +657,11 @@ class SOSService:
                 detail="SOS emergency event not found.",
             )
 
-        if event.status in ("RESOLVED", "CANCELLED"):
+        if cls._expire_event_in_session(db, event):
+            await db.commit()
+            await db.refresh(event)
+
+        if event.status in cls.TERMINAL_STATUSES:
             return cls._build_escalation_status(event)
 
         elapsed = req.elapsed_seconds if req.elapsed_seconds is not None else 35
@@ -649,7 +777,7 @@ class SOSService:
 
         if actor.id != event.broadcaster_id and not actor.is_superuser:
             raise HTTPException(status_code=403, detail="Only the incident owner or an administrator can resolve this SOS.")
-        if event.status in ("RESOLVED", "CANCELLED"):
+        if event.status in cls.TERMINAL_STATUSES:
             raise HTTPException(status_code=409, detail="This incident has already ended.")
 
         event.status = "RESOLVED"
@@ -704,6 +832,13 @@ class SOSService:
         await db.commit()
         await db.refresh(event)
 
+        await cls._broadcast_incident_update(
+            db=db,
+            sos_id=sos_id,
+            timeline_entry=timeline_res,
+            actor_name=actor.name,
+        )
+
         return SOSResolveResponse(
             id=event.id,
             status="RESOLVED",
@@ -742,18 +877,24 @@ class SOSService:
                 )
             raise HTTPException(status_code=403, detail="Invalid cancel token for this SOS.")
 
-        if event.status not in ("CANCELLED", "RESOLVED"):
+        if event.status not in cls.TERMINAL_STATUSES:
             event.status = "CANCELLED"
             event.resolved_at = datetime.now(UTC)
-            db.add(
-                TimelineEvent(
-                    sos_event_id=sos_id,
-                    actor_id=actor.id if actor else None,
-                    event_type="sos_cancelled",
-                    details={"cancelled_by": "guest"} if actor is None else {},
-                )
+            timeline_cancel = TimelineEvent(
+                id=uuid.uuid4(),
+                sos_event_id=sos_id,
+                actor_id=actor.id if actor else None,
+                event_type="sos_cancelled",
+                details={"cancelled_by": "guest"} if actor is None else {},
             )
+            db.add(timeline_cancel)
             await db.commit()
+            await cls._broadcast_incident_update(
+                db=db,
+                sos_id=sos_id,
+                timeline_entry=timeline_cancel,
+                actor_name=actor.name if actor else None,
+            )
         return {"id": str(event.id), "status": event.status}
 
     @classmethod
@@ -763,12 +904,33 @@ class SOSService:
         user: User | None = None,
         latitude: float | None = None,
         longitude: float | None = None,
+        radius_meters: float | None = None,
         limit: int = 50,
     ) -> SOSActiveListResponse:
-        """Fetch list of all currently active SOS emergency broadcasts."""
+        """Fetch recent active SOS broadcasts, expiring unaccepted ones older than 5 minutes."""
+        now_utc = datetime.now(UTC)
+        unaccepted_cutoff = now_utc - timedelta(seconds=settings.SOS_RESPONSE_WINDOW_SECONDS)
+        accepted_cutoff = now_utc - timedelta(seconds=settings.SOS_ACTIVE_ACCEPTED_TTL_SECONDS)
+
+        # Auto-expire any unaccepted SOS events older than the 5-minute response window.
+        stale_stmt = select(SOSEvent).where(
+            SOSEvent.status.in_(cls.UNACCEPTED_STATUSES),
+            SOSEvent.created_at < unaccepted_cutoff,
+        )
+        stale_events = (await db.execute(stale_stmt)).scalars().all()
+        expired_any = False
+        for stale_ev in stale_events:
+            if cls._expire_event_in_session(db, stale_ev, now_utc):
+                expired_any = True
+        if expired_any:
+            await db.commit()
+
         stmt = (
             select(SOSEvent)
-            .where(SOSEvent.status.not_in(["RESOLVED", "CANCELLED"]))
+            .where(
+                SOSEvent.status.not_in(cls.TERMINAL_STATUSES),
+                SOSEvent.created_at >= accepted_cutoff,
+            )
             .order_by(desc(SOSEvent.created_at))
             .limit(limit)
         )
@@ -777,9 +939,17 @@ class SOSService:
 
         active_items: list[SOSActiveListItem] = []
         for ev in events:
+            # Skip unaccepted events whose 5-minute response window elapsed (handles naive SQLite timestamps cleanly).
+            if ev.status in cls.UNACCEPTED_STATUSES and cls._is_response_window_expired(ev, now_utc):
+                continue
+            if ev.created_at is not None and (now_utc - cls._normalize_utc(ev.created_at)).total_seconds() > settings.SOS_ACTIVE_ACCEPTED_TTL_SECONDS:
+                continue
+
             dist = None
             if latitude is not None and longitude is not None:
                 dist = round(geo_service.calculate_distance(latitude, longitude, ev.latitude, ev.longitude), 1)
+                if radius_meters is not None and dist > radius_meters:
+                    continue
 
             # Count responses
             cnt_stmt = select(SOSResponse).where(SOSResponse.sos_event_id == ev.id)

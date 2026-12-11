@@ -50,8 +50,16 @@ class IncidentViewModel(
     private var lastRouteRequestElapsed: Long? = null
     private var lastLocationPublish: Long? = null
     private var lastAvailability: Boolean? = null
+    private var browseLatitude: Double? = null
+    private var browseLongitude: Double? = null
     val userId get() = repository.userId
     val activeId: String? get() = mutableState.value.incidentId ?: savedState["incidentId"]
+    fun isResponderAvailable(): Boolean = repository.isResponderAvailable()
+    fun setResponderAvailable(available: Boolean) { repository.setResponderAvailable(available) }
+    fun updateBrowseCoordinates(latitude: Double, longitude: Double) {
+        browseLatitude = latitude
+        browseLongitude = longitude
+    }
 
     init {
         viewModelScope.launch { socket.connectionStatus.collect { value ->
@@ -61,7 +69,14 @@ class IncidentViewModel(
         viewModelScope.launch { socket.incomingEvents.collect { event ->
             when (event) {
                 is TrackingIncomingEvent.ConnectionAckReceived -> mutableState.update { it.copy(role = event.role) }
-                is TrackingIncomingEvent.SnapshotReceived -> runCatching { applySnapshot(gson.fromJson(event.rawJson, TrackingSnapshotDto::class.java)) }
+                is TrackingIncomingEvent.SnapshotReceived -> runCatching {
+                    val snapshot = gson.fromJson(event.rawJson, TrackingSnapshotDto::class.java)
+                    val prev = mutableState.value.incident
+                    applySnapshot(snapshot)
+                    if (prev == null || snapshot.status != prev.status || snapshot.responders.size != prev.responses.size) {
+                        refreshIncident()
+                    }
+                }
                 is TrackingIncomingEvent.ResponderUpdateReceived -> runCatching {
                     val responder = gson.fromJson(event.rawJson, ResponderTrackingUpdateDto::class.java)
                     val incident = mutableState.value.incident ?: return@runCatching
@@ -136,12 +151,21 @@ class IncidentViewModel(
         }
     }
 
-    fun browse() {
+    fun browse(latitude: Double? = browseLatitude, longitude: Double? = browseLongitude) {
+        if (latitude != null && longitude != null) {
+            browseLatitude = latitude
+            browseLongitude = longitude
+        }
         stopLive(); savedState["incidentId"] = null as String?
         mutableState.value = IncidentUiState()
         poll = viewModelScope.launch {
             while (isActive) {
-                try { mutableState.update { it.copy(feed = repository.active(), syncError = null) } }
+                try {
+                    val lat = browseLatitude
+                    val lon = browseLongitude
+                    val radius = if (lat != null && lon != null) 10_000.0 else null
+                    mutableState.update { it.copy(feed = repository.active(lat, lon, radius), syncError = null) }
+                }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { mutableState.update { it.copy(syncError = e.message) } }
                 delay(10_000)
@@ -166,7 +190,9 @@ class IncidentViewModel(
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { /* REST polling remains available when the socket cannot connect. */ }
                 synchronize(id)
-                delay(5_000)
+                val stillSearching = mutableState.value.incident?.status in OPEN_ALERT_STATUSES
+                val socketReady = mutableState.value.connection == ConnectionStatus.CONNECTED
+                delay(if (stillSearching || !socketReady) 2_500 else 5_000)
             }
         }
     }

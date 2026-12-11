@@ -16,6 +16,7 @@ import com.example.nearhelp.ui.design.*
 import com.example.nearhelp.ui.components.EmergencyAlertOverlay
 import com.example.nearhelp.ui.components.VictimBottomNavBar
 import com.example.nearhelp.ui.components.VictimNavTab
+import com.example.nearhelp.ui.incident.isFreshOpenAlert
 
 @Composable
 fun HomeScreen(
@@ -25,6 +26,7 @@ fun HomeScreen(
     onNavigateToHistory: () -> Unit = onNavigateToProfile,
     onNavigateToMap: () -> Unit = {},
     onNavigateToTracking: () -> Unit = {},
+    onOpenIncident: (String) -> Unit = { onNavigateToTracking() },
     onCreateSos: () -> Unit = onNavigateToTracking,
     onNavigateToAssistant: () -> Unit = {},
     viewModel: AuthViewModel,
@@ -44,16 +46,34 @@ fun HomeScreen(
     var nearbyAlert by remember { mutableStateOf<com.example.nearhelp.data.api.Incident?>(null) }
     var dismissedAlertId by rememberSaveable { mutableStateOf<String?>(null) }
     val myUserId = remember { NearHelpApplication.instance.tokenStorage.getUserId() }
+    val latestLocation by rememberUpdatedState(location)
 
     LaunchedEffect(Unit) {
+        var lastAvailabilityHeartbeatMs = 0L
         while (true) {
             runCatching {
-                if (NearHelpApplication.instance.tokenStorage.isLoggedIn()) {
+                val storage = NearHelpApplication.instance.tokenStorage
+                if (storage.isLoggedIn()) {
                     val api = com.example.nearhelp.data.api.RetrofitClient.getSosApiService()
                     val token = com.example.nearhelp.data.api.SessionTokens.bearer()
-                    val res = api.active(token, null, null)
+                    val loc = latestLocation
+                    val hasLoc = loc.hasFix && loc.hasPermission
+                    if (storage.isResponderAvailable() && hasLoc) {
+                        val nowElapsed = android.os.SystemClock.elapsedRealtime()
+                        if (lastAvailabilityHeartbeatMs == 0L || nowElapsed - lastAvailabilityHeartbeatMs >= 60_000L) {
+                            lastAvailabilityHeartbeatMs = nowElapsed
+                            api.location(token, com.example.nearhelp.data.api.DeviceLocation(loc.latitude, loc.longitude, true))
+                        }
+                    }
+                    val res = api.active(
+                        token = token,
+                        lat = loc.latitude.takeIf { hasLoc },
+                        lon = loc.longitude.takeIf { hasLoc },
+                        radiusMeters = if (hasLoc) 10_000.0 else null,
+                    )
+                    val nowWall = System.currentTimeMillis()
                     val alert = res.body()?.events?.firstOrNull {
-                        it.broadcasterId != myUserId && it.status !in listOf("RESOLVED", "CANCELLED")
+                        it.broadcasterId != myUserId && isFreshOpenAlert(it, nowWall)
                     }
                     if (alert != null && alert.id != dismissedAlertId) {
                         nearbyAlert = alert
@@ -72,7 +92,7 @@ fun HomeScreen(
             onRespond = {
                 dismissedAlertId = alert.id
                 nearbyAlert = null
-                onNavigateToTracking()
+                onOpenIncident(alert.id)
             },
             onDismiss = {
                 dismissedAlertId = alert.id

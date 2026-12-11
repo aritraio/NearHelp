@@ -63,4 +63,28 @@ class IncidentPresentationTest {
         val created = gson.fromJson("""{"id":"id","status":"SOS_TRIGGERED"}""", Incident::class.java)
         assertTrue(created.responses.isEmpty()); assertTrue(created.timeline.isEmpty())
     }
+
+    @Test fun expiredSosMapsToExpiredPhase_andOldOrAcceptedAlertsAreFilteredOut() {
+        assertEquals(RescuePhase.EXPIRED, presentIncident(IncidentUiState(incident = Incident(id = "id", status = "EXPIRED")), 1000, wall).phase)
+        val fresh = Incident(id = "1", status = "SOS_TRIGGERED", createdAt = "2026-11-02T23:58:00Z")
+        val stale = Incident(id = "2", status = "SOS_TRIGGERED", createdAt = "2026-11-02T23:50:00Z")
+        val twoWeeksOld = Incident(id = "3", status = "SOS_TRIGGERED", createdAt = "2026-10-19T00:00:00Z")
+        val accepted = Incident(id = "4", status = "RESPONDER_ACCEPTED", createdAt = "2026-11-03T00:00:00Z")
+        assertTrue(isFreshOpenAlert(fresh, wall))
+        assertFalse(isFreshOpenAlert(stale, wall))
+        assertFalse(isFreshOpenAlert(twoWeeksOld, wall))
+        assertFalse(isFreshOpenAlert(accepted, wall))
+    }
+
+    @Test fun responderPhoneFallsBackToResponseDtoBeforeGpsTelemetryArrives() {
+        val state = IncidentUiState(
+            incident = Incident(
+                id = "id",
+                status = "RESPONDER_ACCEPTED",
+                responses = listOf(IncidentResponse("helper", "Riya", responderPhone = "+919800000001", status = "ACCEPTED")),
+            )
+        )
+        val presentation = presentIncident(state, 1000, wall)
+        assertEquals("+919800000001", presentation.primary?.phone)
+    }
 }

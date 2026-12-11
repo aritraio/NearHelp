@@ -101,6 +101,7 @@ class SOSResponseItem(BaseModel):
     sos_event_id: uuid.UUID
     responder_id: uuid.UUID
     responder_name: str
+    responder_phone: str | None = None
     responder_trust_score: float = 50.0
     responder_skills: list[str] = Field(default_factory=list)
     status: str
@@ -131,6 +132,7 @@ class SOSDetailResponse(BaseModel):
     id: uuid.UUID
     broadcaster_id: uuid.UUID | None = None
     broadcaster_name: str | None = None
+    broadcaster_phone: str | None = None
     status: str
     crisis_type: str
     sub_type: str | None = None

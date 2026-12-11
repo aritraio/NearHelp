@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     RATE_LIMIT_AUTH_PER_MINUTE: int = 30
     RATE_LIMIT_DEFAULT_PER_MINUTE: int = 100
     IDEMPOTENCY_EXPIRE_SECONDS: int = 86400  # 24 hours
+    SOS_RESPONSE_WINDOW_SECONDS: int = 300  # 5 minutes to accept an open SOS
+    SOS_ACTIVE_ACCEPTED_TTL_SECONDS: int = 3600  # Hide stale accepted SOS events after 1 hour
 
     # AI Microservice URL & Direct Gemini Fallback
     AI_SERVICE_URL: str = "http://localhost:8001"

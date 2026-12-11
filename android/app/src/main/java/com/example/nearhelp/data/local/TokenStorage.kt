@@ -68,6 +68,7 @@ open class TokenStorage(private val context: Context) : ITokenStorage {
         remove("pending_sos_key")
         remove("pending_sos_payload")
         remove("pending_sos_cancel")
+        remove(KEY_RESPONDER_AVAILABLE)
       }
       putString(KEY_ACCESS_TOKEN, accessToken)
       putString(KEY_REFRESH_TOKEN, refreshToken)
@@ -172,6 +173,12 @@ open class TokenStorage(private val context: Context) : ITokenStorage {
 
   fun getGeminiApiKey(): String? = sharedPreferences.getString(KEY_GEMINI_API_KEY, null)
 
+  fun setResponderAvailable(available: Boolean) {
+    sharedPreferences.edit().putBoolean(KEY_RESPONDER_AVAILABLE, available).apply()
+  }
+
+  fun isResponderAvailable(): Boolean = sharedPreferences.getBoolean(KEY_RESPONDER_AVAILABLE, false)
+
   @Synchronized
   override fun clear() {
     sharedPreferences.edit().clear().apply()
@@ -194,5 +201,6 @@ open class TokenStorage(private val context: Context) : ITokenStorage {
     private const val KEY_SERVER_BASE_URL = "server_base_url"
     private const val KEY_GEMINI_API_KEY = "gemini_api_key"
     private const val KEY_CACHED_USER_PROFILE = "cached_user_profile"
+    private const val KEY_RESPONDER_AVAILABLE = "responder_available"
   }
 }

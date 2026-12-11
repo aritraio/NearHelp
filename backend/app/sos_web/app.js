@@ -5,7 +5,7 @@
   const HOLD_DURATION_MS = 2000;
   const PROMPT_DURATION_MS = 5000;
   const GENERIC_MEDICAL_SOS = "Medical emergency. I need urgent medical help at my live location.";
-  const TERMINAL_STATUSES = new Set(["RESOLVED", "CANCELLED"]);
+  const TERMINAL_STATUSES = new Set(["RESOLVED", "CANCELLED", "EXPIRED"]);
   const ARRIVED_STATUSES = new Set(["ARRIVED", "ON_SCENE", "HANDOVER_108"]);
 
   const $ = (id) => document.getElementById(id);
@@ -589,6 +589,9 @@
     if (incident.status === "CANCELLED") {
       return { phase: "CANCELLED", progress: 3, responders: [] };
     }
+    if (incident.status === "EXPIRED") {
+      return { phase: "EXPIRED", progress: 0, responders: [] };
+    }
 
     const engaged = (incident.responses || []).filter((r) =>
       ["ACCEPTED", "EN_ROUTE", "ARRIVED", "ON_SCENE", "HANDOVER_108"].includes(r.status)
@@ -671,7 +674,7 @@
     els.trackingProgressBar.hidden = !state.busy;
 
     const pres = getRescuePresentation();
-    const ended = pres.phase === "RESOLVED" || pres.phase === "CANCELLED";
+    const ended = pres.phase === "RESOLVED" || pres.phase === "CANCELLED" || pres.phase === "EXPIRED";
 
     const lat = state.incident ? state.incident.latitude : state.location.latitude;
     const lon = state.incident ? state.incident.longitude : state.location.longitude;
@@ -704,7 +707,11 @@
       els.trackingTopbarTitle.textContent = "Your medical SOS";
       els.stateEnded.hidden = false;
       els.endedTitle.textContent =
-        pres.phase === "RESOLVED" ? "Medical request resolved" : "Medical SOS cancelled";
+        pres.phase === "RESOLVED"
+          ? "Medical request resolved"
+          : pres.phase === "EXPIRED"
+            ? "No responder responded within 5 minutes"
+            : "Medical SOS cancelled";
       els.endedSubtitle.textContent = addr || "";
       return;
     }
