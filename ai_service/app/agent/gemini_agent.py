@@ -1,5 +1,6 @@
 """NearHelp AI — LangGraph Agent Orchestration & Gemini 2.5 Clinical Integration."""
 
+import asyncio
 import hashlib
 import logging
 import time
@@ -196,9 +197,13 @@ class GeminiEmergencyLLM:
                 prompt = f"{system_prompt}\n\nBystander question: {user_query}\nCurrent protocol step: {current_step + 1}. What is the immediate actionable instruction?"
 
                 try:
-                    response = self._client.models.generate_content(
-                        model=self.model_name,
-                        contents=prompt,
+                    response = await asyncio.wait_for(
+                        asyncio.to_thread(
+                            self._client.models.generate_content,
+                            model=self.model_name,
+                            contents=prompt,
+                        ),
+                        timeout=6.0,
                     )
                 except Exception as model_err:
                     logger.warning(
@@ -206,9 +211,13 @@ class GeminiEmergencyLLM:
                         self.model_name,
                         model_err,
                     )
-                    response = self._client.models.generate_content(
-                        model="gemini-1.5-flash",
-                        contents=prompt,
+                    response = await asyncio.wait_for(
+                        asyncio.to_thread(
+                            self._client.models.generate_content,
+                            model="gemini-1.5-flash",
+                            contents=prompt,
+                        ),
+                        timeout=6.0,
                     )
                 if response and response.text:
                     raw_text = response.text.strip()

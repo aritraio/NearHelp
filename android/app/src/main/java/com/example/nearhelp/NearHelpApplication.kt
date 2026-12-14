@@ -9,6 +9,10 @@ import com.example.nearhelp.data.repository.IAiAgentRepository
 import com.example.nearhelp.data.repository.IAuthRepository
 import com.example.nearhelp.data.repository.IUserRepository
 import com.example.nearhelp.data.repository.UserRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class NearHelpApplication : Application() {
 
@@ -24,21 +28,29 @@ class NearHelpApplication : Application() {
   lateinit var aiAgentRepository: IAiAgentRepository
     private set
 
+  private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
   override fun onCreate() {
     super.onCreate()
     instance = this
     com.example.nearhelp.theme.ThemeManager.initialize(this)
 
     tokenStorage = TokenStorage(this)
-    val savedServerUrl = tokenStorage.getServerBaseUrl()
-    if (!savedServerUrl.isNullOrBlank() &&
-        !savedServerUrl.contains("onrender.com") &&
-        !savedServerUrl.contains("192.168.") &&
-        !savedServerUrl.contains("twin-greatly-secretariat-members") &&
-        !savedServerUrl.contains("trycloudflare.com")) {
-      RetrofitClient.setBaseUrl(savedServerUrl)
+    val metaUrl = getSharedPreferences("nearhelp_server_prefs", MODE_PRIVATE).getString("server_base_url", null)
+    if (!metaUrl.isNullOrBlank() &&
+        !metaUrl.contains("onrender.com") &&
+        !metaUrl.contains("192.168.") &&
+        !metaUrl.contains("twin-greatly-secretariat-members") &&
+        !metaUrl.contains("trycloudflare.com")) {
+      RetrofitClient.setBaseUrl(metaUrl)
     } else {
       RetrofitClient.setBaseUrl(com.example.nearhelp.BuildConfig.API_BASE_URL)
+    }
+
+    // Pre-warm EncryptedSharedPreferences, cached profile, and HTTP connection pool off Main Thread.
+    appScope.launch {
+      tokenStorage.prewarm()
+      RetrofitClient.prewarmConnection()
     }
 
     val authApiService = RetrofitClient.getAuthApiService()

@@ -183,7 +183,6 @@ fun CareSosHoldButton(
     )
 
     val currentOnTrigger by rememberUpdatedState(onTrigger)
-    val remainingSeconds = ((1f - progress.value) * (holdDurationMillis / 1000f)).coerceAtLeast(0f)
     val accessibleDescription = "${uiText(title)}. ${uiText(subtitle)}"
     val triggerLabel = uiText("Trigger SOS")
 
@@ -279,7 +278,10 @@ fun CareSosHoldButton(
                 Text(
                     text = when {
                         triggered -> "Triggered"
-                        isHolding -> "Keep holding · ${String.format(java.util.Locale.US, "%.1f", remainingSeconds)}s"
+                        isHolding -> {
+                            val remainingSeconds = ((1f - progress.value) * (holdDurationMillis / 1000f)).coerceAtLeast(0f)
+                            "Keep holding · ${String.format(java.util.Locale.US, "%.1f", remainingSeconds)}s"
+                        }
                         else -> subtitle
                     },
                     style = MaterialTheme.typography.bodyMedium,
@@ -391,8 +393,26 @@ fun EmergencyCallButton() {
 fun dial(context: Context, number: String) { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + number.filter { it.isDigit() || it == '+' }))) }
 fun directions(context: Context, point: LatLng, name: String = "") { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${point.latitude},${point.longitude}(${Uri.encode(name)})"))) }
 
+private val LocalCareLocation = staticCompositionLocalOf<Pair<UserLocationState, () -> Unit>?> { null }
+
+@Composable
+fun ProvideSharedCareLocation(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val helper = remember { LocationHelper(context.applicationContext) }
+    val state by helper.locationState.collectAsStateWithLifecycle()
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { helper.startLocationUpdates() }
+    val request = remember(helper) {
+        { if (helper.hasLocationPermission()) helper.startLocationUpdates() else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { helper.startLocationUpdates() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { helper.stopLocationUpdates() }
+    DisposableEffect(Unit) { onDispose { helper.close() } }
+    CompositionLocalProvider(LocalCareLocation provides (state to request), content = content)
+}
+
 @Composable
 fun rememberCareLocation(): Pair<UserLocationState, () -> Unit> {
+    LocalCareLocation.current?.let { return it }
     val context = LocalContext.current
     val helper = remember { LocationHelper(context.applicationContext) }
     val state by helper.locationState.collectAsStateWithLifecycle()
@@ -408,13 +428,16 @@ fun rememberCareLocation(): Pair<UserLocationState, () -> Unit> {
 @Composable
 fun CareMap(location: UserLocationState, modifier: Modifier = Modifier, height: Dp = 270.dp,
             center: LatLng? = null, pins: List<MapPinItem> = emptyList(), route: List<LatLng> = emptyList(),
-            status: String? = null, onPinClick: ((MapPinItem) -> Unit)? = null, nearbyRadiusMeters: Double? = null) {
-    if (center == null && !location.hasFix) {
+            status: String? = null, onPinClick: ((MapPinItem) -> Unit)? = null, nearbyRadiusMeters: Double? = null,
+            active: Boolean = true) {
+    if (!active || (center == null && !location.hasFix)) {
         Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Outlined.MyLocation, null, tint = MaterialTheme.colorScheme.primary)
-                Text(if (location.hasPermission) "Waiting for GPS" else "Location access needed", style = MaterialTheme.typography.titleSmall)
-                CareMuted("Your live map appears when your location is available.")
+            if (active) {
+                Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Outlined.MyLocation, null, tint = MaterialTheme.colorScheme.primary)
+                    Text(if (location.hasPermission) "Waiting for GPS" else "Location access needed", style = MaterialTheme.typography.titleSmall)
+                    CareMuted("Your live map appears when your location is available.")
+                }
             }
         }
         return

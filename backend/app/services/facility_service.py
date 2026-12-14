@@ -47,9 +47,9 @@ class FacilityService:
         critical care ICU beds, and verification status. Computes transit ETA based on urban Kolkata flow.
         """
         # Ensure database includes the latest regional dataset (even if previously seeded)
-        count_stmt = select(Facility)
+        count_stmt = select(Facility.id).limit(1)
         res_count = await db.execute(count_stmt)
-        if not res_count.scalars().first() or not cls._synced_regional_dataset:
+        if not res_count.scalar_one_or_none() or not cls._synced_regional_dataset:
             logger.info("Synchronizing regional facilities dataset...")
             await cls.seed_kolkata_facilities(db)
             cls._synced_regional_dataset = True
@@ -170,11 +170,12 @@ class FacilityService:
         inserted = 0
         updated = 0
 
+        existing_res = await db.execute(select(Facility))
+        existing_by_name = {f.name: f for f in existing_res.scalars().all()}
+
         for item in facilities_data:
             name = item["name"]
-            stmt = select(Facility).where(Facility.name == name)
-            res = await db.execute(stmt)
-            existing = res.scalars().first()
+            existing = existing_by_name.get(name)
 
             if existing:
                 # Update dynamic metrics

@@ -3,6 +3,7 @@
 import logging
 import os
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -146,8 +147,8 @@ class UserService:
                 contacts_list.append(c_dict)
             user.emergency_contacts = contacts_list
 
+        user.updated_at = datetime.now(UTC)
         await db.commit()
-        await db.refresh(user)
         return cls.format_user_response(user)
 
     @classmethod
@@ -183,8 +184,8 @@ class UserService:
         if req.medical_notes is not None:
             user.medical_notes = MedicalDataEncryption.encrypt(req.medical_notes)
 
+        user.updated_at = datetime.now(UTC)
         await db.commit()
-        await db.refresh(user)
         return cls.get_medical_id(user)
 
     # --------------------------------------------------------------------------
@@ -228,9 +229,9 @@ class UserService:
         }
         contacts.append(new_contact)
         user.emergency_contacts = contacts
+        user.updated_at = datetime.now(UTC)
 
         await db.commit()
-        await db.refresh(user)
         return EmergencyContactSchema(**new_contact)
 
     @classmethod
@@ -271,9 +272,9 @@ class UserService:
 
         contacts[found_idx] = target
         user.emergency_contacts = contacts
+        user.updated_at = datetime.now(UTC)
 
         await db.commit()
-        await db.refresh(user)
         return EmergencyContactSchema(**target)
 
     @classmethod
@@ -294,8 +295,8 @@ class UserService:
             contacts[0]["is_primary"] = True
 
         user.emergency_contacts = contacts
+        user.updated_at = datetime.now(UTC)
         await db.commit()
-        await db.refresh(user)
         return True
 
     # --------------------------------------------------------------------------
@@ -327,8 +328,8 @@ class UserService:
 
         photo_url = f"/uploads/avatars/{filename}"
         user.photo_url = photo_url
+        user.updated_at = datetime.now(UTC)
         await db.commit()
-        await db.refresh(user)
         return photo_url
 
     @classmethod

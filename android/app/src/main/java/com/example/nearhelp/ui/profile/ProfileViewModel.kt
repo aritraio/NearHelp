@@ -139,6 +139,16 @@ class ProfileViewModel(
               isSaving = false,
               user = updatedUser,
               emergencyContacts = updatedUser.emergencyContacts,
+              medicalId = MedicalIdResponse(
+                bloodGroup = updatedUser.bloodGroup,
+                medicalConditions = updatedUser.medicalConditions,
+                knownAllergies = updatedUser.knownAllergies,
+                hasPacemaker = updatedUser.hasPacemaker,
+                isOrganDonor = updatedUser.isOrganDonor,
+                medicalNotes = updatedUser.medicalNotes,
+                emergencyContacts = updatedUser.emergencyContacts,
+                isEncryptedAtRest = true,
+              ),
               showEditProfileDialog = false,
               successMessage = "Profile updated successfully.",
             )
@@ -228,6 +238,8 @@ class ProfileViewModel(
             state.copy(
               isSaving = false,
               emergencyContacts = updatedList,
+              user = state.user?.copy(emergencyContacts = updatedList),
+              medicalId = state.medicalId?.copy(emergencyContacts = updatedList),
               showAddContactDialog = false,
               successMessage = "Emergency contact added successfully.",
             )
@@ -270,6 +282,8 @@ class ProfileViewModel(
             state.copy(
               isSaving = false,
               emergencyContacts = updatedList,
+              user = state.user?.copy(emergencyContacts = updatedList),
+              medicalId = state.medicalId?.copy(emergencyContacts = updatedList),
               editingContact = null,
               successMessage = "Emergency contact updated.",
             )
@@ -298,6 +312,8 @@ class ProfileViewModel(
             state.copy(
               isSaving = false,
               emergencyContacts = updatedList,
+              user = state.user?.copy(emergencyContacts = updatedList),
+              medicalId = state.medicalId?.copy(emergencyContacts = updatedList),
               successMessage = "Emergency contact removed.",
             )
           }

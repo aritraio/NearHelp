@@ -63,6 +63,7 @@ fun AiCrisisAssistantScreen(
     sessionId: String = "",
     showBottomBar: Boolean = true,
     modifier: Modifier = Modifier,
+    isTabActive: Boolean = true,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf("home") }
@@ -70,7 +71,7 @@ fun AiCrisisAssistantScreen(
     LaunchedEffect(conditionId, sessionId) {
         viewModel.initialize(conditionId, sessionId.ifBlank { "consultation-${java.util.UUID.randomUUID()}" })
     }
-    BackHandler(enabled = page != "home") { page = "home" }
+    BackHandler(enabled = isTabActive && page != "home") { page = "home" }
 
     Column(modifier.fillMaxSize()) {
         if (page == "chat") {

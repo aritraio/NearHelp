@@ -16,16 +16,23 @@ class ResilientNearbyPlacesRepository(
 
     override suspend fun search(center: GeoPoint, category: NearbyCategory, language: String): List<NearbyPlace> =
         coroutineScope {
+            val needBackend = category == NearbyCategory.HOSPITALS || category == NearbyCategory.EMERGENCY
+            val backendDeferred = if (needBackend) {
+                async {
+                    runCatching { backend.search(center, category, language) }
+                        .onFailure { if (it is CancellationException) throw it }
+                }
+            } else {
+                null
+            }
+
             val primaryAttempt = runCatching { primary.search(center, category, language) }
                 .onFailure { if (it is CancellationException) throw it }
 
             val primaryResults = primaryAttempt.getOrNull()
             if (!primaryResults.isNullOrEmpty()) {
-                if (category == NearbyCategory.HOSPITALS || category == NearbyCategory.EMERGENCY) {
-                    val backendResults = runCatching { backend.search(center, category, language) }
-                        .onFailure { if (it is CancellationException) throw it }
-                        .getOrNull()
-                        .orEmpty()
+                if (backendDeferred != null) {
+                    val backendResults = backendDeferred.await().getOrNull().orEmpty()
                     return@coroutineScope mergeAndDeduplicatePlaces(listOf(primaryResults, backendResults))
                 }
                 return@coroutineScope primaryResults
@@ -34,14 +41,6 @@ class ResilientNearbyPlacesRepository(
             val overpassDeferred = async {
                 runCatching { overpass.search(center, category, language) }
                     .onFailure { if (it is CancellationException) throw it }
-            }
-            val backendDeferred = if (category == NearbyCategory.HOSPITALS || category == NearbyCategory.EMERGENCY) {
-                async {
-                    runCatching { backend.search(center, category, language) }
-                        .onFailure { if (it is CancellationException) throw it }
-                }
-            } else {
-                null
             }
 
             val overpassAttempt = overpassDeferred.await()

@@ -33,6 +33,8 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     showBottomBar: Boolean = true,
     onOverlayStateChanged: (Boolean) -> Unit = {},
+    enableAlertPolling: Boolean = true,
+    mapActive: Boolean = true,
 ) {
     val (location, requestLocation) = rememberCareLocation()
     var editLocation by rememberSaveable { mutableStateOf(false) }
@@ -48,41 +50,43 @@ fun HomeScreen(
     val myUserId = remember { NearHelpApplication.instance.tokenStorage.getUserId() }
     val latestLocation by rememberUpdatedState(location)
 
-    LaunchedEffect(Unit) {
-        var lastAvailabilityHeartbeatMs = 0L
-        while (true) {
-            runCatching {
-                val storage = NearHelpApplication.instance.tokenStorage
-                if (storage.isLoggedIn()) {
-                    val api = com.example.nearhelp.data.api.RetrofitClient.getSosApiService()
-                    val token = com.example.nearhelp.data.api.SessionTokens.bearer()
-                    val loc = latestLocation
-                    val hasLoc = loc.hasFix && loc.hasPermission
-                    if (storage.isResponderAvailable() && hasLoc) {
-                        val nowElapsed = android.os.SystemClock.elapsedRealtime()
-                        if (lastAvailabilityHeartbeatMs == 0L || nowElapsed - lastAvailabilityHeartbeatMs >= 60_000L) {
-                            lastAvailabilityHeartbeatMs = nowElapsed
-                            api.location(token, com.example.nearhelp.data.api.DeviceLocation(loc.latitude, loc.longitude, true))
+    if (enableAlertPolling) {
+        LaunchedEffect(Unit) {
+            var lastAvailabilityHeartbeatMs = 0L
+            while (true) {
+                runCatching {
+                    val storage = NearHelpApplication.instance.tokenStorage
+                    if (storage.isLoggedIn()) {
+                        val api = com.example.nearhelp.data.api.RetrofitClient.getSosApiService()
+                        val token = com.example.nearhelp.data.api.SessionTokens.bearer()
+                        val loc = latestLocation
+                        val hasLoc = loc.hasFix && loc.hasPermission
+                        if (storage.isResponderAvailable() && hasLoc) {
+                            val nowElapsed = android.os.SystemClock.elapsedRealtime()
+                            if (lastAvailabilityHeartbeatMs == 0L || nowElapsed - lastAvailabilityHeartbeatMs >= 60_000L) {
+                                lastAvailabilityHeartbeatMs = nowElapsed
+                                api.location(token, com.example.nearhelp.data.api.DeviceLocation(loc.latitude, loc.longitude, true))
+                            }
+                        }
+                        val res = api.active(
+                            token = token,
+                            lat = loc.latitude.takeIf { hasLoc },
+                            lon = loc.longitude.takeIf { hasLoc },
+                            radiusMeters = if (hasLoc) 10_000.0 else null,
+                        )
+                        val nowWall = System.currentTimeMillis()
+                        val alert = res.body()?.events?.firstOrNull {
+                            it.broadcasterId != myUserId && isFreshOpenAlert(it, nowWall)
+                        }
+                        if (alert != null && alert.id != dismissedAlertId) {
+                            nearbyAlert = alert
+                        } else if (alert == null) {
+                            nearbyAlert = null
                         }
                     }
-                    val res = api.active(
-                        token = token,
-                        lat = loc.latitude.takeIf { hasLoc },
-                        lon = loc.longitude.takeIf { hasLoc },
-                        radiusMeters = if (hasLoc) 10_000.0 else null,
-                    )
-                    val nowWall = System.currentTimeMillis()
-                    val alert = res.body()?.events?.firstOrNull {
-                        it.broadcasterId != myUserId && isFreshOpenAlert(it, nowWall)
-                    }
-                    if (alert != null && alert.id != dismissedAlertId) {
-                        nearbyAlert = alert
-                    } else if (alert == null) {
-                        nearbyAlert = null
-                    }
                 }
+                kotlinx.coroutines.delay(2_000)
             }
-            kotlinx.coroutines.delay(4_000)
         }
     }
 
@@ -105,7 +109,7 @@ fun HomeScreen(
     Column(modifier.fillMaxSize()) {
         CarePage(if (editLocation) "Your location" else null, if (editLocation) ({ editLocation = false }) else null, Modifier.weight(1f)) {
             if (!editLocation) { CareBrand(); CareHeading("Medical help, nearby.", "Your location stays in view.") }
-            CareMap(location)
+            CareMap(location, active = mapActive)
             if (editLocation) {
                 CareHeading("Confirm your location")
                 CareField("Address or landmark", draft, { draft = it }, hint = "Add a nearby landmark")

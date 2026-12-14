@@ -1,5 +1,6 @@
 package com.example.nearhelp.data.repository
 
+import com.example.nearhelp.data.api.SessionTokens
 import com.example.nearhelp.data.api.UserApiService
 import com.example.nearhelp.data.api.models.EmergencyContact
 import com.example.nearhelp.data.api.models.EmergencyContactCreateRequest
@@ -18,9 +19,18 @@ class UserRepository(
   private val tokenStorage: ITokenStorage,
 ) : IUserRepository {
 
-  private fun getBearerToken(): String {
+  private suspend fun getBearerToken(): String {
+    if (!tokenStorage.getRefreshToken().isNullOrBlank()) {
+      return SessionTokens.bearer()
+    }
     val token = tokenStorage.getAccessToken() ?: ""
     return if (token.startsWith("Bearer ")) token else "Bearer $token"
+  }
+
+  private fun updateCachedProfile(transform: (UserResponse) -> UserResponse) {
+    tokenStorage.getCachedUserProfile()?.let { current ->
+      tokenStorage.saveCachedUserProfile(transform(current))
+    }
   }
 
   override suspend fun getProfile(): Result<UserResponse> = withContext(Dispatchers.IO) {
@@ -111,7 +121,18 @@ class UserRepository(
       )
       val response = apiService.updateMedicalId(getBearerToken(), req)
       if (response.isSuccessful && response.body() != null) {
-        Result.success(response.body()!!)
+        val updatedMed = response.body()!!
+        updateCachedProfile {
+          it.copy(
+            bloodGroup = updatedMed.bloodGroup,
+            medicalConditions = updatedMed.medicalConditions,
+            knownAllergies = updatedMed.knownAllergies,
+            hasPacemaker = updatedMed.hasPacemaker,
+            isOrganDonor = updatedMed.isOrganDonor,
+            medicalNotes = updatedMed.medicalNotes,
+          )
+        }
+        Result.success(updatedMed)
       } else {
         val errorMsg = response.errorBody()?.string() ?: "Failed to update medical ID (${response.code()})"
         Result.failure(Exception(errorMsg))
@@ -150,7 +171,12 @@ class UserRepository(
       )
       val response = apiService.addEmergencyContact(getBearerToken(), req)
       if (response.isSuccessful && response.body() != null) {
-        Result.success(response.body()!!)
+        val added = response.body()!!
+        updateCachedProfile { user ->
+          val list = user.emergencyContacts.map { if (added.isPrimary) it.copy(isPrimary = false) else it } + added
+          user.copy(emergencyContacts = list)
+        }
+        Result.success(added)
       } else {
         val errorMsg = response.errorBody()?.string() ?: "Failed to add emergency contact (${response.code()})"
         Result.failure(Exception(errorMsg))
@@ -176,7 +202,14 @@ class UserRepository(
       )
       val response = apiService.updateEmergencyContact(getBearerToken(), contactId, req)
       if (response.isSuccessful && response.body() != null) {
-        Result.success(response.body()!!)
+        val updated = response.body()!!
+        updateCachedProfile { user ->
+          val list = user.emergencyContacts.map { c ->
+            if (c.id == contactId) updated else if (isPrimary == true) c.copy(isPrimary = false) else c
+          }
+          user.copy(emergencyContacts = list)
+        }
+        Result.success(updated)
       } else {
         val errorMsg = response.errorBody()?.string() ?: "Failed to update contact (${response.code()})"
         Result.failure(Exception(errorMsg))
@@ -190,6 +223,9 @@ class UserRepository(
     try {
       val response = apiService.deleteEmergencyContact(getBearerToken(), contactId)
       if (response.isSuccessful) {
+        updateCachedProfile { user ->
+          user.copy(emergencyContacts = user.emergencyContacts.filterNot { it.id == contactId })
+        }
         Result.success(true)
       } else {
         val errorMsg = response.errorBody()?.string() ?: "Failed to delete contact (${response.code()})"

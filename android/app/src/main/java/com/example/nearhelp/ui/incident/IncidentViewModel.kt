@@ -13,6 +13,7 @@ import com.example.nearhelp.data.location.UserLocationState
 import com.example.nearhelp.data.places.GeoPoint
 import com.example.nearhelp.data.places.usableLocation
 import com.example.nearhelp.data.repository.*
+import com.example.nearhelp.notifications.IncidentAlertSignal
 import com.google.gson.Gson
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -168,7 +169,9 @@ class IncidentViewModel(
                 }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { mutableState.update { it.copy(syncError = e.message) } }
-                delay(10_000)
+                withTimeoutOrNull(3_000) {
+                    IncidentAlertSignal.incomingIds.first()
+                }
             }
         }
     }

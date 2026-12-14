@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.text.HtmlCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.nearhelp.NearHelpApplication
 import com.example.nearhelp.data.places.*
 import com.example.nearhelp.ui.components.VictimBottomNavBar
 import com.example.nearhelp.ui.components.VictimNavTab
@@ -33,28 +34,26 @@ import java.util.Locale
 @Composable
 fun CommunityGeoMapScreen(onNavigateBack: () -> Unit, onNavigateToHome: () -> Unit = onNavigateBack,
     onNavigateToAssistant: () -> Unit = {}, onNavigateToProfile: () -> Unit = {}, onNavigateToTracking: () -> Unit = {},
-    onNavigateToNavigation: () -> Unit = {}, modifier: Modifier = Modifier, showBottomBar: Boolean = true) {
-    val (location, requestLocation) = rememberCareLocation()
-    val context = LocalContext.current
-    val nearby: NearbyPlacesViewModel = viewModel {
+    onNavigateToNavigation: () -> Unit = {}, modifier: Modifier = Modifier, showBottomBar: Boolean = true,
+    nearby: NearbyPlacesViewModel = viewModel {
         NearbyPlacesViewModel(
             ResilientNearbyPlacesRepository(
-                primary = GoogleNearbyPlacesRepository(context.applicationContext),
+                primary = GoogleNearbyPlacesRepository(NearHelpApplication.instance),
                 overpass = OverpassNearbyPlacesRepository(),
                 backend = BackendFacilitiesNearbyRepository(),
             )
         )
-    }
+    }) {
+    val (location, requestLocation) = rememberCareLocation()
+    val context = LocalContext.current
     val state by nearby.state.collectAsStateWithLifecycle()
     var category by rememberSaveable { mutableStateOf(NearbyCategory.HOSPITALS.name) }
     var query by rememberSaveable { mutableStateOf("") }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
-    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(Unit) { while (true) { delay(5_000); now = SystemClock.elapsedRealtime() } }
     val selectedCategory = NearbyCategory.valueOf(category)
     val language = LocalConfiguration.current.locales[0].toLanguageTag()
-    LaunchedEffect(location, category, language, refresh, now) {
+    LaunchedEffect(location.latitude, location.longitude, location.hasFix, location.hasPermission, category, language, refresh) {
         nearby.update(GeoPoint(location.latitude, location.longitude), location.hasFix, location.hasPermission,
             location.fixElapsedMillis, SystemClock.elapsedRealtime(), selectedCategory, language)
     }

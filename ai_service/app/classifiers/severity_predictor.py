@@ -1,5 +1,6 @@
 """NearHelp AI — Live LLM & Clinical Rule-Based Severity Prediction Engine."""
 
+import asyncio
 import json
 import logging
 import time
@@ -16,6 +17,25 @@ logger = logging.getLogger(__name__)
 
 class SeverityPredictor:
     """Predicts emergency severity (0-100 score, Level 1-5 triage, radius, auto-dial flags) using Gemini 2.5 and clinical heuristics."""
+
+    def __init__(self):
+        self._configured_key: str | None = None
+        self._model_name: str | None = None
+        self._model = None
+
+    def _get_gemini_model(self):
+        import google.generativeai as genai
+
+        if (
+            self._model is None
+            or self._configured_key != settings.GEMINI_API_KEY
+            or self._model_name != settings.GEMINI_MODEL
+        ):
+            genai.configure(api_key=settings.GEMINI_API_KEY)
+            self._model = genai.GenerativeModel(settings.GEMINI_MODEL)
+            self._configured_key = settings.GEMINI_API_KEY
+            self._model_name = settings.GEMINI_MODEL
+        return self._model
 
     async def predict(self, request: SeverityRequest) -> SeverityResponse:
         """Predict emergency severity using live Gemini LLM or resilient clinical fallback."""
@@ -35,10 +55,7 @@ class SeverityPredictor:
 
     async def _predict_gemini_llm(self, request: SeverityRequest, start_time: float) -> SeverityResponse | None:
         """Invoke Gemini 2.5 Flash for structured clinical triage scoring."""
-        import google.generativeai as genai
-
-        genai.configure(api_key=settings.GEMINI_API_KEY)
-        model = genai.GenerativeModel(settings.GEMINI_MODEL)
+        model = self._get_gemini_model()
 
         prompt_context = {
             "emergency_description": request.text or "",
@@ -75,8 +92,10 @@ class SeverityPredictor:
             "- required_responder_skills: array of strings (e.g. ['CPR_CERTIFIED', 'DOCTOR', 'EMT', 'FIRST_AID'])"
         )
 
-        response = model.generate_content(
-            f"{system_instruction}\n\nIncident Details:\n{json.dumps(prompt_context, indent=2)}"
+        full_prompt = f"{system_instruction}\n\nIncident Details:\n{json.dumps(prompt_context, indent=2)}"
+        response = await asyncio.wait_for(
+            asyncio.to_thread(model.generate_content, full_prompt),
+            timeout=4.0,
         )
 
         if response and response.text:

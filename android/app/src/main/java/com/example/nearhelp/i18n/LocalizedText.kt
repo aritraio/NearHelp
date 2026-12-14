@@ -27,33 +27,54 @@ import java.util.Locale
  */
 object UiTranslations {
     private data class Entry(val id: Int, val english: String, val matcher: Regex?)
-    @Volatile private var entries: List<Entry>? = null
-    private fun catalog(context: Context): List<Entry> = entries ?: synchronized(this) {
-        entries ?: run {
+    private data class Catalog(val exactIds: Map<String, Int>, val templates: List<Entry>)
+
+    @Volatile private var cachedCatalog: Catalog? = null
+    private val translationCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun catalog(context: Context): Catalog = cachedCatalog ?: synchronized(this) {
+        cachedCatalog ?: run {
             val english = context.applicationContext.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale.ENGLISH) })
             val array = english.resources.obtainTypedArray(R.array.ui_text_resources)
+            val exactIds = HashMap<String, Int>(array.length())
+            val templates = ArrayList<Entry>()
             try {
-                (0 until array.length()).map { index ->
+                for (index in 0 until array.length()) {
                     val id = array.getResourceId(index, 0)
                     val text = english.getString(id)
                     val segments = text.split(Regex("%\\d+\\\$s"))
-                    val pattern = if (segments.size == 1) null else Regex(segments.joinToString("(.+?)") { Regex.escape(it) }, RegexOption.DOT_MATCHES_ALL)
-                    Entry(id, text, pattern)
+                    if (segments.size == 1) {
+                        exactIds[text] = id
+                    } else {
+                        val pattern = Regex(segments.joinToString("(.+?)") { Regex.escape(it) }, RegexOption.DOT_MATCHES_ALL)
+                        templates.add(Entry(id, text, pattern))
+                    }
                 }
             } finally { array.recycle() }
-        }.also { entries = it }
+            Catalog(exactIds, templates)
+        }.also { cachedCatalog = it }
     }
 
     fun text(context: Context, value: String): String {
-        if (context.resources.configuration.locales[0].language == "en") return value
+        val localeTag = context.resources.configuration.locales[0].toLanguageTag()
+        if (localeTag.startsWith("en")) return value
+        val cacheKey = "$localeTag\u0000$value"
+        translationCache[cacheKey]?.let { return it }
+
         val catalog = catalog(context)
-        catalog.firstOrNull { it.english == value }?.let { return context.getString(it.id) }
-        for (entry in catalog) {
-            val match = entry.matcher?.matchEntire(value) ?: continue
-            val arguments = match.groupValues.drop(1).map { token -> text(context, token) }.toTypedArray()
-            return context.getString(entry.id, *arguments)
+        val resolved = catalog.exactIds[value]?.let { context.getString(it) } ?: run {
+            var matched: String? = null
+            for (entry in catalog.templates) {
+                val match = entry.matcher?.matchEntire(value) ?: continue
+                val arguments = match.groupValues.drop(1).map { token -> text(context, token) }.toTypedArray()
+                matched = context.getString(entry.id, *arguments)
+                break
+            }
+            matched ?: value
         }
-        return value
+        if (translationCache.size > 2048) translationCache.clear()
+        translationCache[cacheKey] = resolved
+        return resolved
     }
 }
 

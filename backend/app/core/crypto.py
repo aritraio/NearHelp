@@ -16,10 +16,19 @@ logger = logging.getLogger(__name__)
 CIPHERTEXT_PREFIX = "aes256gcm:"
 
 
-def _get_encryption_key() -> bytes:
-    """Derive a 256-bit (32-byte) cryptographic key from application SECRET_KEY using SHA-256."""
-    secret = settings.SECRET_KEY.encode("utf-8")
-    return hashlib.sha256(secret).digest()
+_CACHED_SECRET: str | None = None
+_CACHED_AESGCM: AESGCM | None = None
+
+
+def _get_aesgcm() -> AESGCM:
+    """Derive and cache the 256-bit AES-GCM cipher for the active SECRET_KEY."""
+    global _CACHED_SECRET, _CACHED_AESGCM
+    secret = settings.SECRET_KEY
+    if _CACHED_AESGCM is None or _CACHED_SECRET != secret:
+        key = hashlib.sha256(secret.encode("utf-8")).digest()
+        _CACHED_AESGCM = AESGCM(key)
+        _CACHED_SECRET = secret
+    return _CACHED_AESGCM
 
 
 class MedicalDataEncryption:
@@ -38,8 +47,7 @@ class MedicalDataEncryption:
         # Convert to serialized JSON bytes
         json_bytes = json.dumps(data, ensure_ascii=False, default=str).encode("utf-8")
 
-        key = _get_encryption_key()
-        aesgcm = AESGCM(key)
+        aesgcm = _get_aesgcm()
         # Standard 12-byte (96-bit) nonce for AES-GCM
         nonce = os.urandom(12)
 
@@ -78,8 +86,7 @@ class MedicalDataEncryption:
             nonce = raw_payload[:12]
             ciphertext = raw_payload[12:]
 
-            key = _get_encryption_key()
-            aesgcm = AESGCM(key)
+            aesgcm = _get_aesgcm()
             decrypted_bytes = aesgcm.decrypt(nonce, ciphertext, None)
             decrypted_str = decrypted_bytes.decode("utf-8")
             return json.loads(decrypted_str)

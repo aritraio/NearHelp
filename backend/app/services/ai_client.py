@@ -4,6 +4,7 @@ import asyncio
 import logging
 import re
 import time
+import weakref
 
 import httpx
 
@@ -122,20 +123,44 @@ def _detect_condition(q_lower: str) -> str:
 class AIClient:
     """Resilient client communicating with NearHelp AI microservice with offline triage fallback."""
 
+    _UNREACHABLE_COOLDOWN_SECONDS = 15.0
+
     def __init__(self, base_url: str | None = None, timeout_seconds: float = 10.0):
         self.base_url = (base_url or settings.AI_SERVICE_URL).rstrip("/")
         self.timeout = timeout_seconds
+        self.triage_timeout = min(timeout_seconds, 2.5)
+        self._clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = weakref.WeakKeyDictionary()
+        self._unreachable_until: float = 0.0
+
+    def _get_client(self) -> httpx.AsyncClient:
+        loop = asyncio.get_running_loop()
+        client = self._clients.get(loop)
+        if client is None or client.is_closed:
+            client = httpx.AsyncClient(
+                timeout=self.timeout,
+                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+            )
+            self._clients[loop] = client
+        return client
+
+    def _is_circuit_open(self) -> bool:
+        return time.monotonic() < self._unreachable_until
+
+    def _mark_unreachable(self) -> None:
+        self._unreachable_until = time.monotonic() + self._UNREACHABLE_COOLDOWN_SECONDS
 
     async def classify(self, request: ClassificationRequest) -> ClassificationResponse:
         """Call AI microservice to classify emergency, falling back to local clinical rule engine on network failure."""
         start_time = time.perf_counter()
         target_url = f"{self.base_url}/api/v1/classify"
 
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+        if not self._is_circuit_open():
+            try:
+                client = self._get_client()
                 resp = await client.post(
                     target_url,
                     json=request.model_dump(exclude_none=True),
+                    timeout=self.triage_timeout,
                 )
                 if resp.status_code == 200:
                     data = resp.json()
@@ -146,12 +171,19 @@ class AIClient:
                         resp.status_code,
                         resp.text,
                     )
-        except Exception as e:
-            logger.warning(
-                "Unable to reach AI microservice at %s (%s). Engaging local clinical triage fallback.",
-                target_url,
-                e,
-            )
+            except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+                self._mark_unreachable()
+                logger.warning(
+                    "Unable to reach AI microservice at %s (%s). Engaging local clinical triage fallback.",
+                    target_url,
+                    e,
+                )
+            except Exception as e:
+                logger.warning(
+                    "Unable to reach AI microservice at %s (%s). Engaging local clinical triage fallback.",
+                    target_url,
+                    e,
+                )
 
         # Resilient Offline / Emergency Fallback
         return self._local_fallback_triage(request, (time.perf_counter() - start_time) * 1000.0)
@@ -161,11 +193,13 @@ class AIClient:
         start_time = time.perf_counter()
         target_url = f"{self.base_url}/api/v1/severity"
 
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+        if not self._is_circuit_open():
+            try:
+                client = self._get_client()
                 resp = await client.post(
                     target_url,
                     json=request.model_dump(exclude_none=True),
+                    timeout=self.triage_timeout,
                 )
                 if resp.status_code == 200:
                     data = resp.json()
@@ -176,12 +210,19 @@ class AIClient:
                         resp.status_code,
                         resp.text,
                     )
-        except Exception as e:
-            logger.warning(
-                "Unable to reach AI microservice at %s (%s). Engaging local severity fallback.",
-                target_url,
-                e,
-            )
+            except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+                self._mark_unreachable()
+                logger.warning(
+                    "Unable to reach AI microservice at %s (%s). Engaging local severity fallback.",
+                    target_url,
+                    e,
+                )
+            except Exception as e:
+                logger.warning(
+                    "Unable to reach AI microservice at %s (%s). Engaging local severity fallback.",
+                    target_url,
+                    e,
+                )
 
         # Resilient Offline / Severity Fallback
         return self._local_fallback_severity(request, (time.perf_counter() - start_time) * 1000.0)
@@ -189,13 +230,17 @@ class AIClient:
     async def get_taxonomy(self) -> TaxonomyResponse:
         """Fetch crisis taxonomy from AI service or return local standard taxonomy."""
         target_url = f"{self.base_url}/api/v1/taxonomy"
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                resp = await client.get(target_url)
+        if not self._is_circuit_open():
+            try:
+                client = self._get_client()
+                resp = await client.get(target_url, timeout=self.triage_timeout)
                 if resp.status_code == 200:
                     return TaxonomyResponse(**resp.json())
-        except Exception as e:
-            logger.warning("Failed to fetch taxonomy from AI service: %s. Using default.", e)
+            except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+                self._mark_unreachable()
+                logger.warning("Failed to fetch taxonomy from AI service: %s. Using default.", e)
+            except Exception as e:
+                logger.warning("Failed to fetch taxonomy from AI service: %s. Using default.", e)
 
         # Default standard taxonomy
         return self._local_fallback_taxonomy()
@@ -205,44 +250,57 @@ class AIClient:
         start_time = time.perf_counter()
         target_url = f"{self.base_url}/api/v1/agent/chat"
 
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+        if not self._is_circuit_open():
+            try:
+                client = self._get_client()
                 resp = await client.post(
                     target_url,
                     json=request.model_dump(exclude_none=True),
+                    timeout=self.timeout,
                 )
                 if resp.status_code == 200:
                     return AgentChatResponse(**resp.json())
                 else:
                     logger.warning("AI service agent chat responded HTTP %d: %s", resp.status_code, resp.text)
-        except Exception as e:
-            logger.warning("Unable to reach AI service at %s (%s). Engaging local agent fallback.", target_url, e)
+            except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+                self._mark_unreachable()
+                logger.warning("Unable to reach AI service at %s (%s). Engaging local agent fallback.", target_url, e)
+            except Exception as e:
+                logger.warning("Unable to reach AI service at %s (%s). Engaging local agent fallback.", target_url, e)
 
         return await self._local_fallback_agent_chat(request, (time.perf_counter() - start_time) * 1000.0)
 
     async def get_protocols(self) -> list[GroundedProtocolResponse]:
         """Fetch all grounded protocols from AI service or local catalog."""
         target_url = f"{self.base_url}/api/v1/agent/protocols"
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                resp = await client.get(target_url)
+        if not self._is_circuit_open():
+            try:
+                client = self._get_client()
+                resp = await client.get(target_url, timeout=self.triage_timeout)
                 if resp.status_code == 200:
                     return [GroundedProtocolResponse(**p) for p in resp.json()]
-        except Exception as e:
-            logger.warning("Failed to fetch protocols from AI service: %s. Using local catalog.", e)
+            except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+                self._mark_unreachable()
+                logger.warning("Failed to fetch protocols from AI service: %s. Using local catalog.", e)
+            except Exception as e:
+                logger.warning("Failed to fetch protocols from AI service: %s. Using local catalog.", e)
 
         return self._local_fallback_protocols()
 
     async def get_protocol(self, condition_id: str) -> GroundedProtocolResponse:
         """Fetch specific protocol by condition ID."""
         target_url = f"{self.base_url}/api/v1/agent/protocols/{condition_id}"
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                resp = await client.get(target_url)
+        if not self._is_circuit_open():
+            try:
+                client = self._get_client()
+                resp = await client.get(target_url, timeout=self.triage_timeout)
                 if resp.status_code == 200:
                     return GroundedProtocolResponse(**resp.json())
-        except Exception as e:
-            logger.warning("Failed to fetch protocol '%s': %s. Using local catalog.", condition_id, e)
+            except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+                self._mark_unreachable()
+                logger.warning("Failed to fetch protocol '%s': %s. Using local catalog.", condition_id, e)
+            except Exception as e:
+                logger.warning("Failed to fetch protocol '%s': %s. Using local catalog.", condition_id, e)
 
         protos = self._local_fallback_protocols()
         for p in protos:
@@ -253,16 +311,21 @@ class AIClient:
     async def generate_handover(self, request: AgentChatRequest) -> ClinicalHandoverSummary:
         """Generate clinical handover summary from AI service or local fallback."""
         target_url = f"{self.base_url}/api/v1/agent/handover"
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+        if not self._is_circuit_open():
+            try:
+                client = self._get_client()
                 resp = await client.post(
                     target_url,
                     json=request.model_dump(exclude_none=True),
+                    timeout=self.timeout,
                 )
                 if resp.status_code == 200:
                     return ClinicalHandoverSummary(**resp.json())
-        except Exception as e:
-            logger.warning("Failed to generate handover from AI service: %s. Using local summary.", e)
+            except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+                self._mark_unreachable()
+                logger.warning("Failed to generate handover from AI service: %s. Using local summary.", e)
+            except Exception as e:
+                logger.warning("Failed to generate handover from AI service: %s. Using local summary.", e)
 
         return self._local_fallback_handover(request)
 

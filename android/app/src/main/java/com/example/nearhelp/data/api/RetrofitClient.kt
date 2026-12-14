@@ -1,6 +1,8 @@
 package com.example.nearhelp.data.api
 
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -32,10 +34,27 @@ object RetrofitClient {
   private val okHttpClient by lazy {
     OkHttpClient.Builder()
       .addInterceptor(loggingInterceptor)
-      .connectTimeout(15, TimeUnit.SECONDS)
-      .readTimeout(60, TimeUnit.SECONDS)
-      .writeTimeout(60, TimeUnit.SECONDS)
+      .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
+      .connectTimeout(10, TimeUnit.SECONDS)
+      .readTimeout(25, TimeUnit.SECONDS)
+      .writeTimeout(25, TimeUnit.SECONDS)
       .build()
+  }
+
+  fun sharedOkHttpClient(timeoutSeconds: Long? = null): OkHttpClient {
+    return if (timeoutSeconds == null) okHttpClient
+    else okHttpClient.newBuilder()
+      .connectTimeout(timeoutSeconds, TimeUnit.SECONDS)
+      .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
+      .build()
+  }
+
+  /** Warm DNS, TCP, TLS, and backend instance before user actions. */
+  fun prewarmConnection() {
+    runCatching {
+      val url = getEffectiveBaseUrl().trimEnd('/') + "/health"
+      okHttpClient.newCall(Request.Builder().url(url).get().build()).execute().use { /* connection pooled */ }
+    }
   }
 
   fun getSosApiService(): SosApiService = getRetrofit().create(SosApiService::class.java)

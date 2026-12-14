@@ -19,7 +19,19 @@ import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import java.util.UUID
+
+/** In-app wakeup bus so active screens react immediately when an emergency FCM push arrives. */
+object IncidentAlertSignal {
+    private val _incomingIds = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val incomingIds = _incomingIds.asSharedFlow()
+
+    fun notifyIncoming(incidentId: String) {
+        _incomingIds.tryEmit(incidentId)
+    }
+}
 
 object PushRegistration {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -49,6 +61,7 @@ class NearHelpMessagingService : FirebaseMessagingService() {
         if (!NearHelpApplication.instance.tokenStorage.isLoggedIn()) return
         val id = message.data["sos_event_id"] ?: return
         if (runCatching { UUID.fromString(id) }.isFailure) return
+        IncidentAlertSignal.notifyIncoming(id)
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel(CHANNEL, "Emergency alerts", NotificationManager.IMPORTANCE_HIGH))

@@ -125,7 +125,14 @@ fun IncidentScreen(initialId: String = "", createMode: Boolean = false, onBack: 
     }
     // One conversation survives the transition from sending to confirmed tracking.
     LaunchedEffect(aiSession) { ai.initialize(conditionId = "general_emergency", sessionId = aiSession) }
-    LaunchedEffect(Unit) { while (true) { delay(1_000); tick = SystemClock.elapsedRealtime() } }
+    val needLiveTicker = (incident != null && !ended) || state.feed.isNotEmpty()
+    LaunchedEffect(needLiveTicker) {
+        if (!needLiveTicker) return@LaunchedEffect
+        while (true) {
+            delay(1_000)
+            tick = SystemClock.elapsedRealtime()
+        }
+    }
     BackHandler { safeBack() }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {

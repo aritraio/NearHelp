@@ -1,5 +1,6 @@
 """NearHelp AI — Smart SOS Engine Business Logic Service."""
 
+import asyncio
 import hashlib
 import hmac
 import logging
@@ -8,7 +9,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -148,13 +149,12 @@ class SOSService:
                 raise HTTPException(status_code=409, detail="This request key was already used with different SOS details.")
             detail = await cls.get_sos_details(db, event_id)
             return SOSCreateResponse(**detail.model_dump())
-        # 1. Parallel AI Triage Prediction
+        # 1. AI Triage Prediction
         severity_req = SeverityRequest(
-            crisis_type=req.crisis_type,
+            emergency_type=req.crisis_type,
             sub_type=req.sub_type,
             text=req.description or req.voice_transcript,
-            symptoms=req.symptoms or [],
-            photo_url=req.photo_url,
+            detected_symptoms=req.symptoms or [],
         )
         ai_triage = await ai_client.predict_severity(severity_req)
 
@@ -268,12 +268,12 @@ class SOSService:
             severity_level=sos_event.severity_level,
         )
 
-        # 7. Fan-out Push Notifications to Ranked Candidates
-        candidate_tokens = {str(user.id): user.fcm_token for user, _ in candidates}
+        # 7. Fan-out Push Notifications to Ranked Candidates concurrently
+        candidate_tokens = {str(u.id): u.fcm_token for u, _ in candidates}
         delivered_count = 0
-        for responder in ranked_responders:
-            try:
-                delivery = await notification_service.send_emergency_dispatch_alert(
+        if ranked_responders:
+            tasks = [
+                notification_service.send_emergency_dispatch_alert(
                     user_id=responder.responder_id,
                     fcm_token=candidate_tokens.get(str(responder.responder_id)),
                     sos_event_id=event_id,
@@ -283,9 +283,14 @@ class SOSService:
                     eta_str=f"{responder.eta_minutes} min",
                     required_skills=sos_event.required_skills,
                 )
-                delivered_count += int(delivery.get("delivered", False))
-            except Exception as e:
-                logger.debug(f"Notification delivery log: {e}")
+                for responder in ranked_responders
+            ]
+            deliveries = await asyncio.gather(*tasks, return_exceptions=True)
+            for delivery in deliveries:
+                if isinstance(delivery, dict):
+                    delivered_count += int(delivery.get("delivered", False))
+                else:
+                    logger.debug(f"Notification delivery log: {delivery}")
 
         escalation_status = cls._build_escalation_status(sos_event, elapsed_seconds=0)
 
@@ -373,29 +378,45 @@ class SOSService:
             await db.commit()
             await db.refresh(event)
 
-        # Fetch broadcaster name & phone if present
-        broadcaster_name = None
-        broadcaster_phone = None
-        if event.broadcaster_id:
-            u_stmt = select(User).where(User.id == event.broadcaster_id)
-            u_res = await db.execute(u_stmt)
-            broadcaster = u_res.scalars().first()
-            if broadcaster:
-                broadcaster_name = broadcaster.name
-                if requester is not None and not event.is_anonymous:
-                    broadcaster_phone = broadcaster.phone
-
         # Fetch responses
         resp_stmt = select(SOSResponse).where(SOSResponse.sos_event_id == sos_id).order_by(SOSResponse.joined_at.asc())
         resp_res = await db.execute(resp_stmt)
         responses = resp_res.scalars().all()
 
+        # Fetch timeline
+        time_stmt = (
+            select(TimelineEvent).where(TimelineEvent.sos_event_id == sos_id).order_by(TimelineEvent.timestamp.asc())
+        )
+        time_res = await db.execute(time_stmt)
+        timeline_records = time_res.scalars().all()
+
+        # Batch-load broadcaster, responders, and timeline actors in one query
+        user_ids: set[uuid.UUID] = set()
+        if event.broadcaster_id:
+            user_ids.add(event.broadcaster_id)
+        for r in responses:
+            user_ids.add(r.responder_id)
+        for t in timeline_records:
+            if t.actor_id:
+                user_ids.add(t.actor_id)
+
+        users_by_id: dict[uuid.UUID, User] = {}
+        if user_ids:
+            u_res = await db.execute(select(User).where(User.id.in_(user_ids)))
+            users_by_id = {u.id: u for u in u_res.scalars().all()}
+
+        broadcaster_name = None
+        broadcaster_phone = None
+        if event.broadcaster_id:
+            broadcaster = users_by_id.get(event.broadcaster_id)
+            if broadcaster:
+                broadcaster_name = broadcaster.name
+                if requester is not None and not event.is_anonymous:
+                    broadcaster_phone = broadcaster.phone
+
         response_items: list[SOSResponseItem] = []
         for r in responses:
-            # Fetch responder name
-            resp_user_stmt = select(User).where(User.id == r.responder_id)
-            resp_user_res = await db.execute(resp_user_stmt)
-            r_user = resp_user_res.scalars().first()
+            r_user = users_by_id.get(r.responder_id)
             r_name = r_user.name if r_user else f"Responder #{str(r.responder_id)[:6]}"
             r_phone = r_user.phone if (r_user and requester is not None) else None
             r_trust = float(r_user.trust_score) if r_user else 50.0
@@ -418,29 +439,15 @@ class SOSService:
                 )
             )
 
-        # Fetch timeline
-        time_stmt = (
-            select(TimelineEvent).where(TimelineEvent.sos_event_id == sos_id).order_by(TimelineEvent.timestamp.asc())
-        )
-        time_res = await db.execute(time_stmt)
-        timeline_records = time_res.scalars().all()
-
         timeline_items: list[TimelineEventItem] = []
         for t in timeline_records:
-            actor_name = None
-            if t.actor_id:
-                act_stmt = select(User).where(User.id == t.actor_id)
-                act_res = await db.execute(act_stmt)
-                actor = act_res.scalars().first()
-                if actor:
-                    actor_name = actor.name
-
+            actor = users_by_id.get(t.actor_id) if t.actor_id else None
             timeline_items.append(
                 TimelineEventItem(
                     id=t.id,
                     sos_event_id=t.sos_event_id,
                     actor_id=t.actor_id,
-                    actor_name=actor_name,
+                    actor_name=actor.name if actor else None,
                     event_type=t.event_type,
                     details=t.details,
                     timestamp=t.timestamp,
@@ -738,21 +745,24 @@ class SOSService:
                 required_skills=event.required_skills,
                 severity_level=event.severity_level,
             )
-            candidate_tokens = {str(user.id): user.fcm_token for user, _ in candidates}
-            for resp in ranked_new:
-                try:
-                    await notification_service.send_emergency_dispatch_alert(
-                        user_id=resp.responder_id,
-                        fcm_token=candidate_tokens.get(str(resp.responder_id)),
-                        sos_event_id=sos_id,
-                        crisis_type=event.crisis_type,
-                        severity=event.priority,
-                        distance_str=f"{int(resp.distance_meters)}m",
-                        eta_str=f"{resp.eta_minutes} min",
-                        required_skills=event.required_skills,
-                    )
-                except Exception:
-                    pass
+            candidate_tokens = {str(u.id): u.fcm_token for u, _ in candidates}
+            if ranked_new:
+                await asyncio.gather(
+                    *(
+                        notification_service.send_emergency_dispatch_alert(
+                            user_id=resp.responder_id,
+                            fcm_token=candidate_tokens.get(str(resp.responder_id)),
+                            sos_event_id=sos_id,
+                            crisis_type=event.crisis_type,
+                            severity=event.priority,
+                            distance_str=f"{int(resp.distance_meters)}m",
+                            eta_str=f"{resp.eta_minutes} min",
+                            required_skills=event.required_skills,
+                        )
+                        for resp in ranked_new
+                    ),
+                    return_exceptions=True,
+                )
 
         return cls._build_escalation_status(event, elapsed_seconds=elapsed)
 
@@ -937,7 +947,7 @@ class SOSService:
         res = await db.execute(stmt)
         events = res.scalars().all()
 
-        active_items: list[SOSActiveListItem] = []
+        filtered_events: list[tuple[SOSEvent, float | None]] = []
         for ev in events:
             # Skip unaccepted events whose 5-minute response window elapsed (handles naive SQLite timestamps cleanly).
             if ev.status in cls.UNACCEPTED_STATUSES and cls._is_response_window_expired(ev, now_utc):
@@ -950,17 +960,30 @@ class SOSService:
                 dist = round(geo_service.calculate_distance(latitude, longitude, ev.latitude, ev.longitude), 1)
                 if radius_meters is not None and dist > radius_meters:
                     continue
+            filtered_events.append((ev, dist))
 
-            # Count responses
-            cnt_stmt = select(SOSResponse).where(SOSResponse.sos_event_id == ev.id)
-            cnt_res = await db.execute(cnt_stmt)
-            resp_count = len(cnt_res.scalars().all())
+        # Batch-load response counts and non-anonymous broadcaster names in 2 queries instead of 2*N queries.
+        response_counts: dict[uuid.UUID, int] = {}
+        broadcaster_names: dict[uuid.UUID, str | None] = {}
+        if filtered_events:
+            ev_ids = [ev.id for ev, _ in filtered_events]
+            cnt_stmt = (
+                select(SOSResponse.sos_event_id, func.count(SOSResponse.id))
+                .where(SOSResponse.sos_event_id.in_(ev_ids))
+                .group_by(SOSResponse.sos_event_id)
+            )
+            for eid, cnt in (await db.execute(cnt_stmt)).all():
+                response_counts[eid] = int(cnt)
 
-            broadcaster_name = None
-            if ev.broadcaster_id and not ev.is_anonymous:
-                b_res = await db.execute(select(User.name).where(User.id == ev.broadcaster_id))
-                broadcaster_name = b_res.scalar_one_or_none()
+            b_ids = {ev.broadcaster_id for ev, _ in filtered_events if ev.broadcaster_id and not ev.is_anonymous}
+            if b_ids:
+                b_stmt = select(User.id, User.name).where(User.id.in_(b_ids))
+                for uid, uname in (await db.execute(b_stmt)).all():
+                    broadcaster_names[uid] = uname
 
+        active_items: list[SOSActiveListItem] = []
+        for ev, dist in filtered_events:
+            broadcaster_name = broadcaster_names.get(ev.broadcaster_id) if (ev.broadcaster_id and not ev.is_anonymous) else None
             active_items.append(
                 SOSActiveListItem(
                     id=ev.id,
@@ -976,7 +999,7 @@ class SOSService:
                     longitude=ev.longitude,
                     address=ev.address,
                     distance_meters=dist,
-                    responders_count=resp_count,
+                    responders_count=response_counts.get(ev.id, 0),
                     is_anonymous=ev.is_anonymous,
                     created_at=ev.created_at,
                 )

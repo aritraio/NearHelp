@@ -16,7 +16,7 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun SplashScreen(onNavigateToLogin: () -> Unit, onNavigateToHome: () -> Unit, viewModel: AuthViewModel, modifier: Modifier = Modifier) {
-    LaunchedEffect(Unit) { delay(700); if (viewModel.checkExistingSession()) onNavigateToHome() else onNavigateToLogin() }
+    LaunchedEffect(Unit) { delay(120); if (viewModel.checkExistingSession()) onNavigateToHome() else onNavigateToLogin() }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding().padding(24.dp), verticalArrangement = Arrangement.SpaceBetween) {
         CareBrand()
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {

@@ -48,7 +48,7 @@ private val bloodGroups = listOf("A+", "A−", "B+", "B−", "AB+", "AB−", "O+
 fun ProfileScreen(onNavigateBack: () -> Unit, onLogout: () -> Unit, onNavigateToHome: () -> Unit = onNavigateBack,
     onNavigateToAssistant: () -> Unit = {}, onNavigateToMap: () -> Unit = {},
     modifier: Modifier = Modifier, viewModel: ProfileViewModel = viewModel { ProfileViewModel(NearHelpApplication.instance.userRepository) },
-    showBottomBar: Boolean = true, loggingOut: Boolean = false) {
+    showBottomBar: Boolean = true, loggingOut: Boolean = false, isTabActive: Boolean = true) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var page by rememberSaveable { mutableStateOf("profile") }
@@ -78,6 +78,7 @@ fun ProfileScreen(onNavigateBack: () -> Unit, onLogout: () -> Unit, onNavigateTo
     var pingResult by remember { mutableStateOf<String?>(null) }
     var pingLoading by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
+    val geminiKeyActive = remember(page) { !NearHelpApplication.instance.tokenStorage.getGeminiApiKey().isNullOrBlank() }
     val certificatePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> certificateUri = uri?.toString() }
     val history = remember(page, user?.id) { NearHelpApplication.instance.tokenStorage.getIncidentHistory() }
     fun goBack() { if (!state.isSaving) { page = when (page) { "add-contact", "edit-contact" -> "contacts"; "app-language", "languages" -> "communication"; else -> "profile" }; viewModel.clearError() } }
@@ -99,10 +100,7 @@ fun ProfileScreen(onNavigateBack: () -> Unit, onLogout: () -> Unit, onNavigateTo
             try {
                 val cleanUrl = url.trim().trimEnd('/') + "/health"
                 val request = okhttp3.Request.Builder().url(cleanUrl).build()
-                val client = okhttp3.OkHttpClient.Builder()
-                    .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-                    .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-                    .build()
+                val client = RetrofitClient.sharedOkHttpClient(10)
                 val response = client.newCall(request).execute()
                 val elapsed = System.currentTimeMillis() - start
                 val body = response.body?.string().orEmpty()
@@ -134,7 +132,7 @@ fun ProfileScreen(onNavigateBack: () -> Unit, onLogout: () -> Unit, onNavigateTo
             viewModel.clearSuccessMessage()
         }
     }
-    BackHandler(enabled = page != "profile") { goBack() }
+    BackHandler(enabled = isTabActive && page != "profile") { goBack() }
     Column(modifier.fillMaxSize()) {
         CarePage(if (page == "profile") null else when (page) { "appearance" -> "Appearance"; "server" -> "Server & DB connection"; "ai-key" -> "Gemini AI API Key"; "edit-profile" -> "Edit personal details"; "medical" -> "Medical information"; "contacts" -> "Emergency contacts"; "add-contact" -> "Add emergency contact"; "edit-contact" -> "Edit emergency contact"; "languages" -> "Languages you speak"; "communication" -> "Communication"; "app-language" -> "App language"; "qualifications" -> "Responder qualifications"; "verification" -> "Verification status"; "history" -> "Emergency history"; else -> "Impact and statistics" },
             if (page == "profile") null else ({ goBack() }), Modifier.weight(1f)) {
@@ -321,7 +319,7 @@ fun ProfileScreen(onNavigateBack: () -> Unit, onLogout: () -> Unit, onNavigateTo
                             serverUrlInput = RetrofitClient.getEffectiveBaseUrl()
                             page = "server"
                         }
-                        CareRow("AI Assistant & Gemini Key", if (NearHelpApplication.instance.tokenStorage.getGeminiApiKey().isNullOrBlank()) "Using server AI" else "Custom Gemini API key active", Icons.Outlined.ChatBubbleOutline) {
+                        CareRow("AI Assistant & Gemini Key", if (!geminiKeyActive) "Using server AI" else "Custom Gemini API key active", Icons.Outlined.ChatBubbleOutline) {
                             page = "ai-key"
                         }
                         CareRow("Communication", "App language and languages you speak", Icons.Outlined.Language) { page = "communication" }

@@ -47,18 +47,22 @@ def init_firebase() -> bool:
             logger.info(f"Firebase Admin SDK initialized with certificate for project {settings.FIREBASE_PROJECT_ID}")
             return True
         else:
-            # Check if default application credentials work
-            try:
-                if not firebase_admin._apps:
-                    firebase_admin.initialize_app(options={"projectId": settings.FIREBASE_PROJECT_ID})
-                _firebase_initialized = True
-                _has_valid_credentials = True
-                return True
-            except Exception:
-                _firebase_initialized = True
-                _has_valid_credentials = False
-                logger.warning("Firebase service account credentials not found. Operating in dev/mock token mode.")
-                return False
+            # Only use Application Default Credentials when explicitly configured; otherwise
+            # firebase_admin.messaging.send() blocks for ~30s probing the GCE metadata server.
+            gac_path = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
+            if gac_path and os.path.exists(gac_path):
+                try:
+                    if not firebase_admin._apps:
+                        firebase_admin.initialize_app(options={"projectId": settings.FIREBASE_PROJECT_ID})
+                    _firebase_initialized = True
+                    _has_valid_credentials = True
+                    return True
+                except Exception:
+                    pass
+            _firebase_initialized = True
+            _has_valid_credentials = False
+            logger.warning("Firebase service account credentials not found. Operating in dev/mock token mode.")
+            return False
     except Exception as e:
         _firebase_initialized = True
         _has_valid_credentials = False

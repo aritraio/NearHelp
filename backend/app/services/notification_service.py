@@ -97,7 +97,7 @@ class NotificationService:
                 }},
                 android=messaging.AndroidConfig(priority="high", ttl=300),
             )
-            await asyncio.to_thread(messaging.send, message)
+            await asyncio.wait_for(asyncio.to_thread(messaging.send, message), timeout=3.0)
             return True  # Accepted by FCM; this is not an acknowledgement from the phone.
         except Exception as exc:
             logger.warning("FCM send failed (%s)", type(exc).__name__)
