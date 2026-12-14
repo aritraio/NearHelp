@@ -434,3 +434,24 @@ Use this if the SOS was accidental or help is no longer needed. We’ll confirm 
 Your live map appears when your location is available.	আপনার অবস্থান পাওয়া গেলে বর্তমান মানচিত্র দেখা যাবে।	आपका स्थान उपलब्ध होने पर वर्तमान नक्शा दिखाई देगा।
 Resume pending SOS	অসম্পূর্ণ SOS আবার খুলুন	लंबित SOS दोबारा खोलें
 Check sending or cancellation without creating a duplicate	একাধিক অনুরোধ না পাঠিয়ে পাঠানো বা বাতিলের অবস্থা দেখুন	नया अनुरोध बनाए बिना भेजने या रद्द होने की स्थिति जाँचें
+New chat	নতুন চ্যাট	नई चैट
+Continue conversation	কথোপকথন চালিয়ে যান	बातचीत जारी रखें
+NearHelp AI	NearHelp AI	NearHelp AI
+Ask about first aid, symptoms, or emergency steps.	প্রাথমিক চিকিৎসা, উপসর্গ বা জরুরি পদক্ষেপ সম্পর্কে জিজ্ঞাসা করুন।	प्राथमिक उपचार, लक्षण या आपातकालीन कदमों के बारे में पूछें।
+Suggested questions	প্রস্তাবিত প্রশ্ন	सुझाए गए सवाल
+Ask about first aid or symptoms…	প্রাথমিক চিকিৎসা বা উপসর্গ সম্পর্কে জিজ্ঞাসা করুন…	प्राथमिक उपचार या लक्षणों के बारे में पूछें…
+Thinking…	উত্তর তৈরি হচ্ছে…	जवाब तैयार हो रहा है…
+Dismiss	বাতিল করুন	हटाएँ
+Retry	আবার চেষ্টা করুন	फिर से कोशिश करें
+Copied	কপি হয়েছে	कॉपी हो गया
+Copy response	উত্তর কপি করুন	जवाब कॉपी करें
+Sources	সূত্র	स्रोत
+Emergency response	জরুরি পরিষেবা	आपातकालीन सेवा
+Hospitals, pharmacies, police and emergency services within 3 km.	৩ কিমির মধ্যে হাসপাতাল, ওষুধের দোকান, থানা ও জরুরি পরিষেবা।	3 किमी के भीतर अस्पताल, दवा की दुकानें, थाने और आपातकालीन सेवाएँ।
+Finding nearby places…	কাছের স্থান খোঁজা হচ্ছে…	आसपास के स्थान खोजे जा रहे हैं…
+We couldn’t load nearby places right now. Try again or open Google Maps.	এই মুহূর্তে কাছের স্থানগুলি লোড করা যায়নি। আবার চেষ্টা করুন বা Google Maps খুলুন।	अभी आसपास के स्थान लोड नहीं हो सके। दोबारा कोशिश करें या Google Maps खोलें।
+%1$s away · %2$s	%1$s দূরে · %2$s	%1$s दूर · %2$s
+Call to confirm hours and emergency availability.	খোলার সময় ও জরুরি পরিষেবা নিশ্চিত করতে কল করুন।	समय और आपातकालीन उपलब्धता सुनिश्चित करने के लिए कॉल करें।
+Ambulance · 108	অ্যাম্বুলেন্স · 108	एम्बुलेंस · 108
+Police · 100	পুলিশ · 100	पुलिस · 100
+Fire brigade · 101	দমকল · 101	फायर ब्रिगेड · 101

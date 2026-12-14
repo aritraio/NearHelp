@@ -437,6 +437,27 @@
     <string name="ui_your_live_map_appears_when_your_location_is_available">Your live map appears when your location is available.</string>
     <string name="ui_resume_pending_sos">Resume pending SOS</string>
     <string name="ui_check_sending_or_cancellation_without_creating_a_duplicate">Check sending or cancellation without creating a duplicate</string>
+    <string name="ui_new_chat">New chat</string>
+    <string name="ui_continue_conversation">Continue conversation</string>
+    <string name="ui_nearhelp_ai">NearHelp AI</string>
+    <string name="ui_ask_about_first_aid_symptoms_or_emergency_steps">Ask about first aid, symptoms, or emergency steps.</string>
+    <string name="ui_suggested_questions">Suggested questions</string>
+    <string name="ui_ask_about_first_aid_or_symptoms">Ask about first aid or symptoms…</string>
+    <string name="ui_thinking">Thinking…</string>
+    <string name="ui_dismiss">Dismiss</string>
+    <string name="ui_retry">Retry</string>
+    <string name="ui_copied">Copied</string>
+    <string name="ui_copy_response">Copy response</string>
+    <string name="ui_sources">Sources</string>
+    <string name="ui_emergency_response">Emergency response</string>
+    <string name="ui_hospitals_pharmacies_police_and_emergency_services_within_3_km">Hospitals, pharmacies, police and emergency services within 3 km.</string>
+    <string name="ui_finding_nearby_places">Finding nearby places…</string>
+    <string name="ui_we_couldn_t_load_nearby_places_right_now_try_again_or_open_google">We couldn’t load nearby places right now. Try again or open Google Maps.</string>
+    <string name="ui_1_s_away_2_s">%1$s away · %2$s</string>
+    <string name="ui_call_to_confirm_hours_and_emergency_availability">Call to confirm hours and emergency availability.</string>
+    <string name="ui_ambulance_108">Ambulance · 108</string>
+    <string name="ui_police_100">Police · 100</string>
+    <string name="ui_fire_brigade_101">Fire brigade · 101</string>
     <array name="ui_text_resources">
         <item>@string/ui_go_back</item>
         <item>@string/ui_hold_for_2_seconds_to_trigger_it</item>
@@ -874,5 +895,26 @@
         <item>@string/ui_your_live_map_appears_when_your_location_is_available</item>
         <item>@string/ui_resume_pending_sos</item>
         <item>@string/ui_check_sending_or_cancellation_without_creating_a_duplicate</item>
+        <item>@string/ui_new_chat</item>
+        <item>@string/ui_continue_conversation</item>
+        <item>@string/ui_nearhelp_ai</item>
+        <item>@string/ui_ask_about_first_aid_symptoms_or_emergency_steps</item>
+        <item>@string/ui_suggested_questions</item>
+        <item>@string/ui_ask_about_first_aid_or_symptoms</item>
+        <item>@string/ui_thinking</item>
+        <item>@string/ui_dismiss</item>
+        <item>@string/ui_retry</item>
+        <item>@string/ui_copied</item>
+        <item>@string/ui_copy_response</item>
+        <item>@string/ui_sources</item>
+        <item>@string/ui_emergency_response</item>
+        <item>@string/ui_hospitals_pharmacies_police_and_emergency_services_within_3_km</item>
+        <item>@string/ui_finding_nearby_places</item>
+        <item>@string/ui_we_couldn_t_load_nearby_places_right_now_try_again_or_open_google</item>
+        <item>@string/ui_1_s_away_2_s</item>
+        <item>@string/ui_call_to_confirm_hours_and_emergency_availability</item>
+        <item>@string/ui_ambulance_108</item>
+        <item>@string/ui_police_100</item>
+        <item>@string/ui_fire_brigade_101</item>
     </array>
 </resources>

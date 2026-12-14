@@ -437,4 +437,25 @@
     <string name="ui_your_live_map_appears_when_your_location_is_available">आपका स्थान उपलब्ध होने पर वर्तमान नक्शा दिखाई देगा।</string>
     <string name="ui_resume_pending_sos">लंबित SOS दोबारा खोलें</string>
     <string name="ui_check_sending_or_cancellation_without_creating_a_duplicate">नया अनुरोध बनाए बिना भेजने या रद्द होने की स्थिति जाँचें</string>
+    <string name="ui_new_chat">नई चैट</string>
+    <string name="ui_continue_conversation">बातचीत जारी रखें</string>
+    <string name="ui_nearhelp_ai">NearHelp AI</string>
+    <string name="ui_ask_about_first_aid_symptoms_or_emergency_steps">प्राथमिक उपचार, लक्षण या आपातकालीन कदमों के बारे में पूछें।</string>
+    <string name="ui_suggested_questions">सुझाए गए सवाल</string>
+    <string name="ui_ask_about_first_aid_or_symptoms">प्राथमिक उपचार या लक्षणों के बारे में पूछें…</string>
+    <string name="ui_thinking">जवाब तैयार हो रहा है…</string>
+    <string name="ui_dismiss">हटाएँ</string>
+    <string name="ui_retry">फिर से कोशिश करें</string>
+    <string name="ui_copied">कॉपी हो गया</string>
+    <string name="ui_copy_response">जवाब कॉपी करें</string>
+    <string name="ui_sources">स्रोत</string>
+    <string name="ui_emergency_response">आपातकालीन सेवा</string>
+    <string name="ui_hospitals_pharmacies_police_and_emergency_services_within_3_km">3 किमी के भीतर अस्पताल, दवा की दुकानें, थाने और आपातकालीन सेवाएँ।</string>
+    <string name="ui_finding_nearby_places">आसपास के स्थान खोजे जा रहे हैं…</string>
+    <string name="ui_we_couldn_t_load_nearby_places_right_now_try_again_or_open_google">अभी आसपास के स्थान लोड नहीं हो सके। दोबारा कोशिश करें या Google Maps खोलें।</string>
+    <string name="ui_1_s_away_2_s">%1$s दूर · %2$s</string>
+    <string name="ui_call_to_confirm_hours_and_emergency_availability">समय और आपातकालीन उपलब्धता सुनिश्चित करने के लिए कॉल करें।</string>
+    <string name="ui_ambulance_108">एम्बुलेंस · 108</string>
+    <string name="ui_police_100">पुलिस · 100</string>
+    <string name="ui_fire_brigade_101">फायर ब्रिगेड · 101</string>
 </resources>

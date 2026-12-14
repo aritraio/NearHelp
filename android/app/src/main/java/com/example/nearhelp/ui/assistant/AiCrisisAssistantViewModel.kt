@@ -67,6 +67,17 @@ class AiCrisisAssistantViewModel(
 
   private var initializationRequest: Pair<String, String>? = null
   private var initializationJob: Job? = null
+  private val inFlightThreads = mutableSetOf<String>()
+  private var lastFailedRequest: FailedChatRequest? = null
+
+  private data class FailedChatRequest(
+    val threadId: String,
+    val text: String,
+    val imageBase64: String?,
+    val emergencyDescription: String?,
+    val messagesWithUser: List<AiChatMessageUiModel>,
+    val timestamp: String
+  )
 
   fun initialize(conditionId: String = "cardiac_arrest", sessionId: String = "DEMO-SESSION-001") {
     val request = conditionId to sessionId
@@ -167,10 +178,14 @@ class AiCrisisAssistantViewModel(
   }
 
   fun loadChatSession(session: ChatHistorySession) {
+    lastFailedRequest = null
     _uiState.update {
       it.copy(
         activeThreadId = session.id,
         chatMessages = session.messages,
+        error = null,
+        activeContraindication = null,
+        isLoading = session.id in inFlightThreads,
         isHistorySidePanelOpen = false,
         isChatDrawerOpen = true
       )
@@ -178,10 +193,18 @@ class AiCrisisAssistantViewModel(
   }
 
   fun startNewChat() {
+    lastFailedRequest = null
+    val defaultQuestions = (repository as? com.example.nearhelp.data.repository.AiAgentRepository)
+      ?.getQuickQuestionsForCondition(_uiState.value.conditionId)
+      ?: AiCrisisAssistantUiState().quickQuestions
     _uiState.update {
       it.copy(
         activeThreadId = null,
         chatMessages = emptyList(),
+        error = null,
+        activeContraindication = null,
+        isLoading = false,
+        quickQuestions = defaultQuestions,
         isHistorySidePanelOpen = false,
         isChatDrawerOpen = true
       )
@@ -189,19 +212,33 @@ class AiCrisisAssistantViewModel(
   }
 
   fun deleteChatSession(threadId: String) {
+    if (lastFailedRequest?.threadId == threadId) lastFailedRequest = null
     _uiState.update { state ->
       val updatedHistory = state.chatHistory.filterNot { it.id == threadId }
       val isCurrent = state.activeThreadId == threadId
       state.copy(
         chatHistory = updatedHistory,
         chatMessages = if (isCurrent) emptyList() else state.chatMessages,
-        activeThreadId = if (isCurrent) null else state.activeThreadId
+        activeThreadId = if (isCurrent) null else state.activeThreadId,
+        error = if (isCurrent) null else state.error,
+        activeContraindication = if (isCurrent) null else state.activeContraindication,
+        isLoading = if (isCurrent) false else state.isLoading
       )
     }
   }
 
   fun dismissContraindication() {
     _uiState.update { it.copy(activeContraindication = null) }
+  }
+
+  fun clearChatError() {
+    _uiState.update { it.copy(error = null) }
+  }
+
+  fun retryLastChatMessage() {
+    val failed = lastFailedRequest ?: return
+    if (failed.threadId in inFlightThreads) return
+    dispatchChatRequest(failed)
   }
 
   private fun updateHistoryWithThread(
@@ -234,35 +271,60 @@ class AiCrisisAssistantViewModel(
     val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
     val nowStr = timeFormat.format(Date())
 
-    val threadId = _uiState.value.activeThreadId ?: _uiState.value.sessionId.takeIf { runCatching { java.util.UUID.fromString(it) }.isSuccess } ?: "thread-${System.currentTimeMillis()}"
+    val currentState = _uiState.value
+    val initialUuidSession = currentState.sessionId.takeIf {
+      runCatching { java.util.UUID.fromString(it) }.isSuccess &&
+        currentState.chatHistory.none { history -> history.id == it }
+    }
+    val threadId = currentState.activeThreadId ?: initialUuidSession ?: "thread-${java.util.UUID.randomUUID()}"
 
     val userMsg = AiChatMessageUiModel(
-      id = "user-${System.currentTimeMillis()}",
+      id = "user-${java.util.UUID.randomUUID()}",
       isUser = true,
       senderName = "Bystander",
       text = text,
       timestamp = nowStr
     )
 
-    val updatedMessages = _uiState.value.chatMessages + userMsg
+    val updatedMessages = currentState.chatMessages + userMsg
+    val pending = FailedChatRequest(
+      threadId = threadId,
+      text = text,
+      imageBase64 = imageBase64,
+      emergencyDescription = emergencyDescription,
+      messagesWithUser = updatedMessages,
+      timestamp = nowStr
+    )
     _uiState.update {
       it.copy(
         activeThreadId = threadId,
         isChatDrawerOpen = true,
         chatMessages = updatedMessages,
-        isLoading = true,
         error = null,
         chatHistory = updateHistoryWithThread(it.chatHistory, threadId, updatedMessages, nowStr)
+      )
+    }
+    dispatchChatRequest(pending)
+  }
+
+  private fun dispatchChatRequest(request: FailedChatRequest) {
+    val threadId = request.threadId
+    lastFailedRequest = null
+    inFlightThreads.add(threadId)
+    _uiState.update { state ->
+      state.copy(
+        isLoading = state.activeThreadId == threadId || state.isLoading,
+        error = if (state.activeThreadId == threadId) null else state.error
       )
     }
 
     viewModelScope.launch {
       try {
-        val question = emergencyDescription?.trim()?.takeIf(String::isNotBlank)?.let {
-          "Reported medical emergency: ${it.take(1000)}\n\nUser question: $text"
-        } ?: text
-        val inputText = if (imageBase64 == null) question else {
-          val imageDescription = repository.describeImage(imageBase64).getOrThrow()
+        val question = request.emergencyDescription?.trim()?.takeIf(String::isNotBlank)?.let {
+          "Reported medical emergency: ${it.take(1000)}\n\nUser question: ${request.text}"
+        } ?: request.text
+        val inputText = if (request.imageBase64 == null) question else {
+          val imageDescription = repository.describeImage(request.imageBase64).getOrThrow()
           "$question\n\nImage description from automated analysis (may be inaccurate): $imageDescription"
         }
         val response = repository.chatWithAgent(
@@ -272,36 +334,55 @@ class AiCrisisAssistantViewModel(
           completedSteps = _uiState.value.completedSteps
         )
 
+        val responseTime = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
         val aiMsg = AiChatMessageUiModel(
-          id = "ai-${System.currentTimeMillis()}",
+          id = "ai-${java.util.UUID.randomUUID()}",
           isUser = false,
           senderName = "NearHelp Emergency Agent",
           text = response.replyText,
-          timestamp = nowStr,
+          timestamp = responseTime,
           highlightBadge = response.highlightText,
           citations = response.citations,
           contraindications = response.contraindications
         )
 
-        val finalMessages = updatedMessages + aiMsg
+        val finalMessages = request.messagesWithUser + aiMsg
+        inFlightThreads.remove(threadId)
         _uiState.update { state ->
+          val stillLoading = state.activeThreadId != null && state.activeThreadId in inFlightThreads
           if (state.activeThreadId == threadId) {
             state.copy(
               chatMessages = finalMessages,
               activeContraindication = response.contraindications.firstOrNull(),
               quickQuestions = if (response.suggestedQuickQuestions.isNotEmpty()) response.suggestedQuickQuestions else state.quickQuestions,
-              isLoading = false,
-              chatHistory = updateHistoryWithThread(state.chatHistory, threadId, finalMessages, nowStr)
+              isLoading = stillLoading,
+              chatHistory = updateHistoryWithThread(state.chatHistory, threadId, finalMessages, responseTime)
             )
           } else {
             state.copy(
-              isLoading = false,
-              chatHistory = updateHistoryWithThread(state.chatHistory, threadId, finalMessages, nowStr)
+              isLoading = stillLoading,
+              chatHistory = updateHistoryWithThread(state.chatHistory, threadId, finalMessages, responseTime)
             )
           }
         }
-      } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-      catch (e: Exception) { _uiState.update { it.copy(isLoading = false, error = e.message ?: "Your message could not be processed. Please try again.") } }
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        inFlightThreads.remove(threadId)
+        throw e
+      } catch (e: Exception) {
+        inFlightThreads.remove(threadId)
+        lastFailedRequest = request
+        _uiState.update { state ->
+          val stillLoading = state.activeThreadId != null && state.activeThreadId in inFlightThreads
+          if (state.activeThreadId == threadId) {
+            state.copy(
+              isLoading = stillLoading,
+              error = e.message ?: "Your message could not be processed. Please try again."
+            )
+          } else {
+            state.copy(isLoading = stillLoading)
+          }
+        }
+      }
     }
   }
 

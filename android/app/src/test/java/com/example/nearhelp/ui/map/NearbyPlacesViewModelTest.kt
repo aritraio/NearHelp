@@ -52,8 +52,9 @@ class NearbyPlacesViewModelTest {
         runCurrent(); assertEquals(1, repo.calls.size)
         vm.update(barasat, true, true, 200, 200, NearbyCategory.POLICE, "en"); runCurrent()
         vm.update(barasat, true, true, 300, 300, NearbyCategory.POLICE, "bn"); runCurrent()
-        assertEquals(3, repo.calls.size)
-        assertEquals(listOf("hospital", "police", "police"), repo.calls.map { it.second.googleType })
+        vm.update(barasat, true, true, 400, 400, NearbyCategory.EMERGENCY, "en"); runCurrent()
+        assertEquals(4, repo.calls.size)
+        assertEquals(listOf("hospital", "police", "police", "fire_station"), repo.calls.map { it.second.googleType })
     }
 
     @Test fun changingCitiesClearsOldPinsImmediately_andLateOldResponseCannotReplaceCurrentResults() = runTest {

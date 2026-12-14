@@ -667,5 +667,107 @@
       "last_battery_check": "2026-08-18",
       "pad_expiry_date": "2027-12-01"
     }
+  },
+  {
+    "name": "Barasat Government Medical College & Hospital",
+    "facility_type": "hospital",
+    "address": "80, Jessore Road, Chapadali More, Banamalipur, Barasat, West Bengal 700124",
+    "phone": "+91 33 2552 3228",
+    "emergency_helpline": "033 2552 3228",
+    "latitude": 22.7211,
+    "longitude": 88.4922,
+    "zone": "Barasat / Chapadali More",
+    "bed_availability": 48,
+    "total_beds": 500,
+    "icu_availability": 8,
+    "total_icu": 40,
+    "trauma_level": "District Government Medical College & Trauma Center",
+    "has_cardiac_unit": true,
+    "has_burn_unit": true,
+    "is_24_hours": true,
+    "is_verified": true,
+    "aed_building_name": null,
+    "aed_location_description": null,
+    "aed_access_code": null,
+    "metadata": {
+      "ambulance_count": 6,
+      "blood_bank_on_site": true
+    }
+  },
+  {
+    "name": "Care And Cure Hospital — Barasat",
+    "facility_type": "hospital",
+    "address": "12, Jessore Road, Champadali, Barasat, West Bengal 700124",
+    "phone": "+91 33 2542 6737",
+    "emergency_helpline": "+91 94333 75339",
+    "latitude": 22.7230,
+    "longitude": 88.4810,
+    "zone": "Barasat / Champadali",
+    "bed_availability": 24,
+    "total_beds": 120,
+    "icu_availability": 5,
+    "total_icu": 20,
+    "trauma_level": "24/7 Emergency & Multi-Speciality Care",
+    "has_cardiac_unit": true,
+    "has_burn_unit": false,
+    "is_24_hours": true,
+    "is_verified": true,
+    "aed_building_name": null,
+    "aed_location_description": null,
+    "aed_access_code": null,
+    "metadata": {
+      "ambulance_count": 3
+    }
+  },
+  {
+    "name": "Narayana Multispeciality Hospital — Barasat",
+    "facility_type": "hospital",
+    "address": "78, Jessore Road (South), Barasat, Kolkata, West Bengal 700127",
+    "phone": "+91 33 7122 2222",
+    "emergency_helpline": "1800 309 0309",
+    "latitude": 22.7090,
+    "longitude": 88.4770,
+    "zone": "Barasat / Jessore Road South",
+    "bed_availability": 36,
+    "total_beds": 200,
+    "icu_availability": 9,
+    "total_icu": 35,
+    "trauma_level": "24/7 Emergency & Critical Care",
+    "has_cardiac_unit": true,
+    "has_burn_unit": false,
+    "is_24_hours": true,
+    "is_verified": true,
+    "aed_building_name": null,
+    "aed_location_description": null,
+    "aed_access_code": null,
+    "metadata": {
+      "ambulance_count": 4,
+      "blood_bank_on_site": true
+    }
+  },
+  {
+    "name": "Eco-Hospital & Diagnostics — Barasat",
+    "facility_type": "hospital",
+    "address": "111/1, Jessore Road, Barasat, Kolkata, West Bengal 700124",
+    "phone": "+91 33 2562 6854",
+    "emergency_helpline": "033 2584 0452",
+    "latitude": 22.7224,
+    "longitude": 88.4848,
+    "zone": "Barasat / Jessore Road",
+    "bed_availability": 16,
+    "total_beds": 80,
+    "icu_availability": 3,
+    "total_icu": 12,
+    "trauma_level": "Acute & Diagnostic Emergency Care",
+    "has_cardiac_unit": false,
+    "has_burn_unit": false,
+    "is_24_hours": true,
+    "is_verified": true,
+    "aed_building_name": null,
+    "aed_location_description": null,
+    "aed_access_code": null,
+    "metadata": {
+      "ambulance_count": 2
+    }
   }
 ]

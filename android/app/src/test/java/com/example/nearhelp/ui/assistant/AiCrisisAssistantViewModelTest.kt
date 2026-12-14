@@ -103,11 +103,72 @@ class AiCrisisAssistantViewModelTest {
         assertEquals(1, repository.loads)
     }
 
+    @Test fun startNewChat_savesPreviousConversationAndCreatesDistinctThreadEvenWithUuidSession() = runTest {
+        val uuid = java.util.UUID.randomUUID().toString()
+        viewModel.initialize("cardiac_arrest", uuid)
+        advanceUntilIdle()
+
+        viewModel.sendChatMessage("First chat question")
+        advanceUntilIdle()
+        val firstThreadId = viewModel.uiState.value.activeThreadId
+        assertEquals(uuid, firstThreadId)
+        assertEquals(2, viewModel.uiState.value.chatMessages.size)
+        assertEquals(1, viewModel.uiState.value.chatHistory.size)
+
+        viewModel.startNewChat()
+        assertNull(viewModel.uiState.value.activeThreadId)
+        assertTrue(viewModel.uiState.value.chatMessages.isEmpty())
+        assertNull(viewModel.uiState.value.error)
+        assertFalse(viewModel.uiState.value.isLoading)
+
+        viewModel.sendChatMessage("Second chat question")
+        advanceUntilIdle()
+        val secondThreadId = viewModel.uiState.value.activeThreadId
+        assertTrue(secondThreadId != null && secondThreadId != firstThreadId)
+        assertEquals(2, viewModel.uiState.value.chatMessages.size)
+        assertEquals(2, viewModel.uiState.value.chatHistory.size)
+    }
+
+    @Test fun retryLastChatMessage_resendsFailedPromptWithoutDuplicatingUserBubble() = runTest {
+        repository.failChat = true
+        viewModel.sendChatMessage("Need help with burn")
+        advanceUntilIdle()
+        assertEquals("Network error", viewModel.uiState.value.error)
+        assertEquals(1, viewModel.uiState.value.chatMessages.size)
+        assertFalse(viewModel.uiState.value.isLoading)
+
+        repository.failChat = false
+        viewModel.retryLastChatMessage()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.error)
+        assertEquals(2, viewModel.uiState.value.chatMessages.size)
+        assertTrue(viewModel.uiState.value.chatMessages[0].isUser)
+        assertFalse(viewModel.uiState.value.chatMessages[1].isUser)
+    }
+
+    @Test fun startNewChatDuringInFlightRequest_keepsNewChatClean() = runTest {
+        repository.chatDelayMs = 500L
+        viewModel.sendChatMessage("Slow question")
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isLoading)
+
+        viewModel.startNewChat()
+        assertFalse(viewModel.uiState.value.isLoading)
+        assertTrue(viewModel.uiState.value.chatMessages.isEmpty())
+
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isLoading)
+        assertTrue(viewModel.uiState.value.chatMessages.isEmpty())
+        assertEquals(2, viewModel.uiState.value.chatHistory.first().messages.size)
+    }
+
     private class ProtocolRepository : IAiAgentRepository {
         var loads = 0
         var image = ""
         var chatText = ""
         var failImage = false
+        var failChat = false
+        var chatDelayMs = 0L
         override suspend fun describeImage(base64: String): Result<String> {
             image = base64
             return if (failImage) Result.failure(IllegalStateException("Image unavailable")) else Result.success("A first-aid document")
@@ -119,6 +180,8 @@ class AiCrisisAssistantViewModelTest {
         }
         override suspend fun getProtocol(conditionId: String) = protocol(conditionId)
         override suspend fun chatWithAgent(sessionId: String, text: String, currentStepIndex: Int, completedSteps: List<Int>): AgentChatResponseDto {
+            if (chatDelayMs > 0L) delay(chatDelayMs)
+            if (failChat) throw IllegalStateException("Network error")
             chatText = text
             return AgentChatResponseDto(sessionId, "How can I help?", "", "GUIDANCE", "general_emergency", 1, "low", currentStepIndex, completedSteps, false, 0)
         }

@@ -5,8 +5,15 @@ import kotlin.math.*
 const val NEARBY_RADIUS_METERS = 3_000.0
 const val LOCATION_MAX_AGE_MILLIS = 120_000L
 
-enum class NearbyCategory(val googleType: String, val label: String) {
-    HOSPITALS("hospital", "Hospitals"), PHARMACIES("pharmacy", "Pharmacies"), POLICE("police", "Police stations")
+enum class NearbyCategory(
+    val googleType: String,
+    val label: String,
+    val googleTypes: List<String> = listOf(googleType),
+) {
+    HOSPITALS("hospital", "Hospitals"),
+    PHARMACIES("pharmacy", "Pharmacies"),
+    POLICE("police", "Police stations"),
+    EMERGENCY("fire_station", "Emergency response", listOf("fire_station", "police")),
 }
 
 data class GeoPoint(val latitude: Double, val longitude: Double) {
@@ -19,8 +26,16 @@ data class GeoPoint(val latitude: Double, val longitude: Double) {
     }
 }
 
-data class NearbyPlace(val id: String, val name: String, val address: String, val point: GeoPoint,
-    val phone: String? = null, val mapsUrl: String? = null, val attributions: List<String> = emptyList())
+data class NearbyPlace(
+    val id: String,
+    val name: String,
+    val address: String,
+    val point: GeoPoint,
+    val phone: String? = null,
+    val mapsUrl: String? = null,
+    val attributions: List<String> = emptyList(),
+    val sourceLabel: String? = null,
+)
 
 data class NearbyResult(val place: NearbyPlace, val distanceMeters: Double)
 

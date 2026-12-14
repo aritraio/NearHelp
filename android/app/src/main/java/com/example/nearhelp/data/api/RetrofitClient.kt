@@ -21,6 +21,7 @@ object RetrofitClient {
   private var userApiService: UserApiService? = null
   private var routingApiService: RoutingApiService? = null
   private var aiAgentApiService: AiAgentApiService? = null
+  private var facilitiesApiService: FacilitiesApiService? = null
 
   private val loggingInterceptor by lazy {
     HttpLoggingInterceptor().apply {
@@ -84,11 +85,20 @@ object RetrofitClient {
     return aiAgentApiService!!
   }
 
+  fun getFacilitiesApiService(customBaseUrl: String? = null): FacilitiesApiService {
+    val retrofit = getRetrofit(customBaseUrl)
+    if (facilitiesApiService == null || customBaseUrl != null) {
+      facilitiesApiService = retrofit.create(FacilitiesApiService::class.java)
+    }
+    return facilitiesApiService!!
+  }
+
   fun setBaseUrl(newBaseUrl: String) {
     activeBaseUrl = if (newBaseUrl.endsWith("/")) newBaseUrl else "$newBaseUrl/"
     authApiService = null
     userApiService = null
     routingApiService = null
     aiAgentApiService = null
+    facilitiesApiService = null
   }
 }

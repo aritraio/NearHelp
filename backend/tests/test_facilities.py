@@ -143,3 +143,20 @@ async def test_versioned_facilities_endpoint():
         response = await ac.get("/api/v1/facilities/nearby?latitude=22.5804&longitude=88.4378&radius_km=5.0")
         assert response.status_code == 200
         assert "facilities" in response.json()
+
+
+@pytest.mark.asyncio
+async def test_get_nearby_facilities_barasat():
+    """Verify GET /api/v1/facilities/nearby around Barasat returns Barasat hospitals sorted by distance."""
+    lat = 22.722
+    lon = 88.481
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.get(f"/api/v1/facilities/nearby?latitude={lat}&longitude={lon}&radius_km=3.0&type=hospital")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["count"] >= 3
+        names = [f["name"] for f in data["facilities"]]
+        assert any("Barasat" in name for name in names)
+        distances = [f["distance_meters"] for f in data["facilities"]]
+        assert distances == sorted(distances)

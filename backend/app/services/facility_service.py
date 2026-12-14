@@ -26,6 +26,8 @@ logger = logging.getLogger(__name__)
 class FacilityService:
     """Service providing spatial lookups, live capacity filtering, and seeding for emergency facilities."""
 
+    _synced_regional_dataset: bool = False
+
     @classmethod
     async def get_nearby_facilities(
         cls,
@@ -44,12 +46,13 @@ class FacilityService:
         Supports filtering by facility type (hospital, aed, trauma_center), vacant inpatient beds,
         critical care ICU beds, and verification status. Computes transit ETA based on urban Kolkata flow.
         """
-        # Ensure database is seeded if empty
+        # Ensure database includes the latest regional dataset (even if previously seeded)
         count_stmt = select(Facility)
         res_count = await db.execute(count_stmt)
-        if not res_count.scalars().first():
-            logger.info("Facilities table empty during query; trigger auto-seed...")
+        if not res_count.scalars().first() or not cls._synced_regional_dataset:
+            logger.info("Synchronizing regional facilities dataset...")
             await cls.seed_kolkata_facilities(db)
+            cls._synced_regional_dataset = True
 
         # Build base query
         stmt = select(Facility)
