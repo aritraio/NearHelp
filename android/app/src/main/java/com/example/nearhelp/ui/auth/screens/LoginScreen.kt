@@ -150,10 +150,7 @@ fun LoginScreen(onNavigateToSignUp: () -> Unit, onNavigateToPhoneOtp: () -> Unit
                             pingStatus = "Testing..."
                             scope.launch(Dispatchers.IO) {
                                 try {
-                                    val client = okhttp3.OkHttpClient.Builder()
-                                        .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
-                                        .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
-                                        .build()
+                                    val client = RetrofitClient.sharedOkHttpClient(30)
                                     val req = okhttp3.Request.Builder()
                                         .url(inputUrl.trim().trimEnd('/') + "/health")
                                         .build()

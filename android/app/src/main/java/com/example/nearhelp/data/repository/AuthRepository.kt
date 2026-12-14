@@ -17,7 +17,10 @@ import kotlinx.coroutines.withContext
 class AuthRepository(
   private val apiService: AuthApiService,
   private val tokenStorage: ITokenStorage,
+  private val apiServiceProvider: (() -> AuthApiService)? = null,
 ) : IAuthRepository {
+
+  private fun service(): AuthApiService = apiServiceProvider?.invoke() ?: apiService
 
   override suspend fun register(
     email: String,
@@ -34,7 +37,7 @@ class AuthRepository(
         phone = phone?.takeIf { it.isNotBlank() },
         bloodGroup = bloodGroup?.takeIf { it.isNotBlank() },
       )
-      val response = apiService.register(req)
+      val response = service().register(req)
       if (response.isSuccessful && response.body() != null) {
         val tokenResponse = response.body()!!
         tokenStorage.saveSession(
@@ -61,7 +64,7 @@ class AuthRepository(
         email = email.trim(),
         password = password,
       )
-      val response = apiService.login(req)
+      val response = service().login(req)
       if (response.isSuccessful && response.body() != null) {
         val tokenResponse = response.body()!!
         tokenStorage.saveSession(
@@ -84,7 +87,7 @@ class AuthRepository(
   ): Result<TokenResponse> = withContext(Dispatchers.IO) {
     try {
       val req = GoogleAuthRequest(idToken = idToken)
-      val response = apiService.googleAuth(req)
+      val response = service().googleAuth(req)
       if (response.isSuccessful && response.body() != null) {
         val tokenResponse = response.body()!!
         tokenStorage.saveSession(
@@ -107,7 +110,7 @@ class AuthRepository(
   ): Result<MessageResponse> = withContext(Dispatchers.IO) {
     try {
       val req = PhoneSendOtpRequest(phoneNumber = phoneNumber.trim())
-      val response = apiService.sendPhoneOtp(req)
+      val response = service().sendPhoneOtp(req)
       if (response.isSuccessful && response.body() != null) {
         Result.success(response.body()!!)
       } else {
@@ -130,7 +133,7 @@ class AuthRepository(
         otpCode = otpCode.trim(),
         name = name?.takeIf { it.isNotBlank() },
       )
-      val response = apiService.verifyPhoneOtp(req)
+      val response = service().verifyPhoneOtp(req)
       if (response.isSuccessful && response.body() != null) {
         val tokenResponse = response.body()!!
         tokenStorage.saveSession(
@@ -155,7 +158,7 @@ class AuthRepository(
       val req = AnonymousAuthRequest(
         tempName = tempName ?: "Anonymous Victim",
       )
-      val response = apiService.createAnonymousSession(req)
+      val response = service().createAnonymousSession(req)
       if (response.isSuccessful && response.body() != null) {
         val tokenResponse = response.body()!!
         tokenStorage.saveSession(
@@ -179,7 +182,7 @@ class AuthRepository(
       if (token.isNullOrBlank()) {
         return@withContext Result.failure(Exception("No active session found"))
       }
-      val response = apiService.getCurrentUser("Bearer $token")
+      val response = service().getCurrentUser("Bearer $token")
       if (response.isSuccessful && response.body() != null) {
         Result.success(response.body()!!)
       } else {

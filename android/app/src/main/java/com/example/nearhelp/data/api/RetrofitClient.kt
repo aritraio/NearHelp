@@ -35,9 +35,9 @@ object RetrofitClient {
     OkHttpClient.Builder()
       .addInterceptor(loggingInterceptor)
       .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
-      .connectTimeout(10, TimeUnit.SECONDS)
-      .readTimeout(25, TimeUnit.SECONDS)
-      .writeTimeout(25, TimeUnit.SECONDS)
+      .connectTimeout(20, TimeUnit.SECONDS)
+      .readTimeout(65, TimeUnit.SECONDS)
+      .writeTimeout(65, TimeUnit.SECONDS)
       .build()
   }
 

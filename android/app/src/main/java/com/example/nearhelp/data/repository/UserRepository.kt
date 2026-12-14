@@ -17,7 +17,10 @@ import kotlinx.coroutines.withContext
 class UserRepository(
   private val apiService: UserApiService,
   private val tokenStorage: ITokenStorage,
+  private val apiServiceProvider: (() -> UserApiService)? = null,
 ) : IUserRepository {
+
+  private fun service(): UserApiService = apiServiceProvider?.invoke() ?: apiService
 
   private suspend fun getBearerToken(): String {
     if (!tokenStorage.getRefreshToken().isNullOrBlank()) {
@@ -35,7 +38,7 @@ class UserRepository(
 
   override suspend fun getProfile(): Result<UserResponse> = withContext(Dispatchers.IO) {
     try {
-      val response = apiService.getCurrentUserProfile(getBearerToken())
+      val response = service().getCurrentUserProfile(getBearerToken())
       if (response.isSuccessful && response.body() != null) {
         val user = response.body()!!
         tokenStorage.saveCachedUserProfile(user)
@@ -74,7 +77,7 @@ class UserRepository(
         medicalConditions = medicalConditions,
         knownAllergies = knownAllergies,
       )
-      val response = apiService.updateUserProfile(getBearerToken(), req)
+      val response = service().updateUserProfile(getBearerToken(), req)
       if (response.isSuccessful && response.body() != null) {
         val updated = response.body()!!
         tokenStorage.saveCachedUserProfile(updated)
@@ -90,7 +93,7 @@ class UserRepository(
 
   override suspend fun getMedicalId(): Result<MedicalIdResponse> = withContext(Dispatchers.IO) {
     try {
-      val response = apiService.getMedicalId(getBearerToken())
+      val response = service().getMedicalId(getBearerToken())
       if (response.isSuccessful && response.body() != null) {
         Result.success(response.body()!!)
       } else {
@@ -119,7 +122,7 @@ class UserRepository(
         isOrganDonor = isOrganDonor,
         medicalNotes = medicalNotes,
       )
-      val response = apiService.updateMedicalId(getBearerToken(), req)
+      val response = service().updateMedicalId(getBearerToken(), req)
       if (response.isSuccessful && response.body() != null) {
         val updatedMed = response.body()!!
         updateCachedProfile {
@@ -144,7 +147,7 @@ class UserRepository(
 
   override suspend fun listEmergencyContacts(): Result<List<EmergencyContact>> = withContext(Dispatchers.IO) {
     try {
-      val response = apiService.listEmergencyContacts(getBearerToken())
+      val response = service().listEmergencyContacts(getBearerToken())
       if (response.isSuccessful && response.body() != null) {
         Result.success(response.body()!!)
       } else {
@@ -169,7 +172,7 @@ class UserRepository(
         relationship = relationship.trim(),
         isPrimary = isPrimary,
       )
-      val response = apiService.addEmergencyContact(getBearerToken(), req)
+      val response = service().addEmergencyContact(getBearerToken(), req)
       if (response.isSuccessful && response.body() != null) {
         val added = response.body()!!
         updateCachedProfile { user ->
@@ -200,7 +203,7 @@ class UserRepository(
         relationship = relationship?.trim(),
         isPrimary = isPrimary,
       )
-      val response = apiService.updateEmergencyContact(getBearerToken(), contactId, req)
+      val response = service().updateEmergencyContact(getBearerToken(), contactId, req)
       if (response.isSuccessful && response.body() != null) {
         val updated = response.body()!!
         updateCachedProfile { user ->
@@ -221,7 +224,7 @@ class UserRepository(
 
   override suspend fun deleteEmergencyContact(contactId: String): Result<Boolean> = withContext(Dispatchers.IO) {
     try {
-      val response = apiService.deleteEmergencyContact(getBearerToken(), contactId)
+      val response = service().deleteEmergencyContact(getBearerToken(), contactId)
       if (response.isSuccessful) {
         updateCachedProfile { user ->
           user.copy(emergencyContacts = user.emergencyContacts.filterNot { it.id == contactId })
@@ -239,7 +242,7 @@ class UserRepository(
   override suspend fun updateLanguages(languages: List<String>): Result<UserResponse> = withContext(Dispatchers.IO) {
     try {
       val req = LanguagePreferencesRequest(languages = languages)
-      val response = apiService.updateLanguages(getBearerToken(), req)
+      val response = service().updateLanguages(getBearerToken(), req)
       if (response.isSuccessful && response.body() != null) {
         val updated = response.body()!!
         tokenStorage.saveCachedUserProfile(updated)

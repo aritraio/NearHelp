@@ -56,8 +56,8 @@ class NearHelpApplication : Application() {
     val authApiService = RetrofitClient.getAuthApiService()
     val userApiService = RetrofitClient.getUserApiService()
     val aiAgentApiService = RetrofitClient.getAiAgentApiService()
-    authRepository = AuthRepository(authApiService, tokenStorage)
-    userRepository = UserRepository(userApiService, tokenStorage)
+    authRepository = AuthRepository(authApiService, tokenStorage) { RetrofitClient.getAuthApiService() }
+    userRepository = UserRepository(userApiService, tokenStorage) { RetrofitClient.getUserApiService() }
     aiAgentRepository = AiAgentRepository(aiAgentApiService, tokenStorage)
   }
 
